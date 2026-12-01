@@ -1,4 +1,6 @@
+<!-- FIX54: Invoice contact numbers 1/2 and invoice email, saved per property. FIX53 payment popup retained. -->
 <!DOCTYPE html>
+<!-- FIX52: Focused single-table POS navigation; back to table directory. -->
 <!-- FIX49: Clear Revenue now resets property POS table state/cloud and KOT/BOT history; repair option for previous cleanup. -->
 <!-- Signature PMS FIX46: Item-level KOT/BOT special remarks; printer/digital profiles retained. Prior FIX44: property-specific printer profiles, including digital-only operation; FIX43 receipt layout and FIX42 table operations retained. -->
 <!-- Signature PMS v2.1.467 — OTA JOURNAL SPLIT REPAIR AFTER CLEANUP LOCK -->
@@ -20,8 +22,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — Hotel Edition v2.1.476-FIX50</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX50">
+<title>Signature PMS — Hotel Edition FIX52</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX52">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -615,6 +617,53 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 @media(max-width:700px){body.pos-workspace-mode .main>.content{padding:7px!important}#pos .pos-outlet-picker{flex-wrap:wrap;justify-content:flex-end}#pos .pos-back-pms{padding:8px 10px}}
 </style>
 <meta name="signature-pms-settings-rights" content="FIX47 granular Settings permissions"/>
+
+<style id="signature-pos-fix51-layout">
+/* FIX51: first screen is exclusively table selection; order workspace appears after selecting guest type. */
+#pos.pos-table-first .pos-workspace{display:block!important;}
+#pos.pos-table-first .pos-tables-panel{width:100%!important;}
+#pos.pos-table-first .pos-menu-panel,#pos.pos-table-first .pos-bill-panel,#pos.pos-table-first .pos-invoices-section{display:none!important;}
+#pos.pos-table-first .pos-table-grid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(145px,1fr))!important;gap:15px!important;}
+#pos.pos-table-first .pos-table-card{min-height:110px!important;padding:17px!important;}
+#pos.pos-table-first .pos-table-card strong{font-size:19px!important;}
+#pos.pos-table-first .pos-table-card span{font-size:13px!important;}
+#pos.pos-order-active .pos-category-tabs{flex-wrap:wrap!important;overflow-x:visible!important;gap:11px!important;}
+#pos.pos-order-active .pos-category-btn{font-size:15px!important;padding:15px 18px!important;min-height:54px!important;font-weight:800!important;white-space:normal!important;}
+#signatureFNBGuestTypeModal .modal-box{max-width:500px;}
+#signatureFNBGuestTypeModal .sig-type-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0;}
+#signatureFNBGuestTypeModal .sig-type-options button{padding:22px 12px;min-height:85px;border-radius:10px;border:2px solid #cbd5e1;background:#fff;color:#12345b;font-size:18px;font-weight:800;}
+#signatureFNBGuestTypeModal .sig-type-options button.selected{border-color:#166534;background:#dcfce7;}
+@media(max-width:700px){#pos.pos-table-first .pos-table-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;}#pos.pos-order-active .pos-category-btn{min-height:55px!important;font-size:14px!important;padding:13px!important;}}
+</style>
+<style id="signature-pos-fix52-focused-table-navigation">
+/* FIX52: truly separate the table directory from a single table's order screen. */
+#pos.pos-table-first .pos-workspace{display:block!important;grid-template-columns:none!important;}
+#pos.pos-table-first .pos-tables-panel{display:block!important;width:100%!important;}
+#pos.pos-table-first .pos-menu-panel,
+#pos.pos-table-first .pos-bill-panel,
+#pos.pos-table-first .pos-invoices-section{display:none!important;}
+#pos.pos-order-active .pos-workspace{
+ display:grid!important;
+ grid-template-columns:minmax(0,1.3fr) minmax(340px,.9fr)!important;
+ align-items:start!important;gap:14px!important;
+}
+#pos.pos-order-active .pos-tables-panel{display:none!important;}
+#pos.pos-order-active .pos-menu-panel,
+#pos.pos-order-active .pos-bill-panel{display:block!important;min-width:0!important;}
+#pos.pos-order-active .pos-invoices-section{display:none!important;}
+#pos .pos-return-to-tables{display:none!important;min-height:43px;padding:10px 15px!important;font-size:14px!important;font-weight:800!important;white-space:nowrap;}
+#pos.pos-order-active .pos-return-to-tables{display:inline-flex!important;align-items:center;justify-content:center;}
+#pos.pos-order-active .pos-menu-panel .pos-panel-heading{flex-wrap:wrap!important;gap:10px!important;}
+#pos.pos-order-active #posMenuCategories{display:flex!important;flex-wrap:wrap!important;gap:12px!important;overflow:visible!important;}
+#pos.pos-order-active #posMenuCategories .pos-category-btn{font-size:17px!important;min-height:58px!important;padding:16px 20px!important;}
+@media(max-width:1050px){
+ #pos.pos-order-active .pos-workspace{grid-template-columns:minmax(0,1fr)!important;}
+}
+@media(max-width:700px){
+ #pos.pos-order-active #posMenuCategories .pos-category-btn{font-size:15px!important;min-height:54px!important;padding:12px 15px!important;}
+ #pos.pos-order-active .pos-return-to-tables{width:100%;}
+}
+</style>
 </head>
 <body data-customer-build="true" data-pms-patch="v2.1.209-property-user-report-permission-fix">
 <!-- =========================================================
@@ -1192,12 +1241,12 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
   </div>
   <div class="pos-workspace">
     <aside class="section pos-tables-panel">
-      <div class="pos-panel-heading"><h3>Select Table</h3><div class="pos-panel-actions"><button class="btn btn-secondary btn-small" onclick="refreshFNBTablesFromCloud()">Refresh</button><button class="btn btn-secondary btn-small" onclick="addFNBTable()">+ Table</button></div></div>
+      <div class="pos-panel-heading"><h3>Select Table</h3><div class="pos-panel-actions"><button class="btn btn-primary btn-small" type="button" onclick="signatureShowPOSInvoices()">View Invoices</button><button class="btn btn-secondary btn-small" onclick="refreshFNBTablesFromCloud()">Refresh</button><button class="btn btn-secondary btn-small" onclick="addFNBTable()">+ Table</button></div></div>
       <div id="fnbTableGrid" class="pos-table-grid"></div>
       <div class="pos-table-footer"><button class="btn btn-secondary btn-small" onclick="showPage('settings')">Settings</button><button class="btn btn-secondary btn-small" onclick="showPage('pos')">Orders</button></div>
     </aside>
     <main class="section pos-menu-panel">
-      <div class="pos-panel-heading"><h3>Menu Categories &amp; Items</h3><span class="pos-selection-hint" id="posSelectionHint">Open a table to start an order</span></div>
+      <div class="pos-panel-heading"><h3>Menu Categories &amp; Items</h3><button class="btn btn-secondary pos-return-to-tables" type="button" onclick="closeFNBTableSelection()" title="Return to all tables">← Back to Tables</button><span class="pos-selection-hint" id="posSelectionHint">Open a table to start an order</span></div>
       <div class="pos-order-meta" id="posOrderMeta">
         <div class="form-group"><label>Menu Price</label><select id="posRateType" onchange="renderPOS()"><option value="Local">Local Rate</option><option value="Foreign">Foreign Rate</option></select></div>
       </div>
@@ -1212,11 +1261,18 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
       <div id="fnbActiveTablePanel"><div class="empty">Select a table to view the order.</div></div>
     </aside>
   </div>
-  <div class="section pos-invoices-section" style="margin-top:18px"><div class="section-header"><div><h3>Restaurant Invoices</h3><div style="font-size:12px;color:#6b7280;margin-top:4px">Today’s invoices are shown by default. Use the date range or All Dates to find older bills.</div></div></div>
+  <div class="section pos-invoices-section" style="margin-top:18px"><div class="section-header"><div><h3>Restaurant Invoices</h3><div style="font-size:12px;color:#6b7280;margin-top:4px">Today’s invoices are shown by default. Use the date range or All Dates to find older bills.</div></div><button type="button" class="btn btn-secondary" onclick="signatureBackFromPOSInvoices()">← Back to Tables</button></div>
     <div class="pos-invoice-filters"><div class="form-group"><label>From Date</label><input type="date" id="posInvoiceFrom" onchange="window.__posInvoiceAllDates=false;renderPOSInvoices()"></div><div class="form-group"><label>To Date</label><input type="date" id="posInvoiceTo" onchange="window.__posInvoiceAllDates=false;renderPOSInvoices()"></div><div class="form-group"><label>Search Invoice / Guest / Outlet</label><input type="search" id="posInvoiceSearch" placeholder="Invoice no, guest name..." oninput="renderPOSInvoices()"></div><button class="btn btn-secondary" type="button" onclick="setPOSInvoiceToday()">Today</button><button class="btn btn-secondary" type="button" onclick="clearPOSInvoiceDates()">All Dates</button></div>
     <div id="fnbReceiptPrintStatus" role="status" style="font-size:12px;color:#475569;padding:8px 0">Restaurant invoices and checks print directly to BOT.</div><div class="table-wrap"><table><thead><tr><th>Invoice No</th><th>Date / Time</th><th>Outlet</th><th>Customer</th><th>Method</th><th style="text-align:right">Total</th><th>Action</th></tr></thead><tbody id="posInvoiceTable"><tr><td class="empty" colspan="7">No restaurant invoices yet.</td></tr></tbody></table></div>
   </div>
 </section>
+<div class="modal" id="signatureFNBGuestTypeModal" role="dialog" aria-modal="true" aria-labelledby="signatureFNBGuestTypeTitle">
+<div class="modal-box"><div class="modal-header"><h3 id="signatureFNBGuestTypeTitle">Open Table</h3><button class="close-btn" type="button" onclick="signatureFNBGuestCancel()">×</button></div>
+<p style="margin:0 0 12px;color:#64748b">Select the order type before opening this table.</p>
+<div class="sig-type-options"><button type="button" id="signatureFNBTypeInhouse" onclick="signatureFNBGuestChoose('In-House')">In-House</button><button type="button" id="signatureFNBTypeWalkin" onclick="signatureFNBGuestChoose('Walk-In')">Walk-In</button></div>
+<div id="signatureFNBRoomPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestRoom">Room / Checked-in Guest</label><select id="signatureFNBGuestRoom"><option value="">Select Room / Guest</option></select></div>
+<div id="signatureFNBWalkPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestName">Guest Name (optional)</label><input id="signatureFNBGuestName" maxlength="150" placeholder="Enter guest name (optional)"></div>
+<div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-secondary" type="button" onclick="signatureFNBGuestCancel()">Cancel</button><button class="btn btn-primary" type="button" onclick="signatureFNBGuestConfirm()">Open Table &amp; Menu</button></div></div></div>
 <!-- PAYMENTS -->
 <section class="page" id="payments">
 <div class="section">
@@ -1747,6 +1803,9 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <label>Location</label>
 <input id="settingLocation"/>
 </div>
+<div class="form-group"><label>Hotel Telephone 1 (Invoice)</label><input id="settingHotelPhone" type="tel" placeholder="e.g. +94 77 123 4567" autocomplete="tel"/><small style="font-size:11px;color:#64748b">Primary hotel contact number displayed on restaurant invoices.</small></div>
+<div class="form-group"><label>Hotel Telephone 2 (Invoice)</label><input id="settingHotelPhone2" type="tel" placeholder="e.g. +94 11 234 5678" autocomplete="tel"/><small style="font-size:11px;color:#64748b">Optional second hotel contact number.</small></div>
+<div class="form-group"><label>Hotel Email (Invoice)</label><input id="settingHotelInvoiceEmail" type="email" placeholder="e.g. reservations@hotel.com" autocomplete="email"/><small style="font-size:11px;color:#64748b">Email address printed on restaurant invoices (not a PMS login address).</small></div>
 <div class="form-group">
 <label>Maximum Guests</label>
 <input id="settingMaxGuests" min="1" placeholder="e.g. 9" type="number"/>
@@ -7943,6 +8002,9 @@ function loadSettings(){
     if(!settings){
         set("settingProperty","");
         set("settingLocation","");
+        set("settingHotelPhone","");
+        set("settingHotelPhone2","");
+        set("settingHotelInvoiceEmail","");
         set("settingMaxGuests",0);
         set("settingFoodCostMarkup",20);
         set("settingVillaLocal",0);
@@ -7962,6 +8024,9 @@ function loadSettings(){
     }
     set("settingProperty",settings.property||"");
     set("settingLocation",settings.location||"");
+    set("settingHotelPhone",settings.phone||getProperty(currentPropertyId)?.phone||"");
+    set("settingHotelPhone2",settings.invoicePhone2||getProperty(currentPropertyId)?.invoicePhone2||"");
+    set("settingHotelInvoiceEmail",settings.invoiceEmail||getProperty(currentPropertyId)?.invoiceEmail||"");
     set("settingMaxGuests",settings.maxGuests??0);
     set("settingFoodCostMarkup",settings.foodCostMarkup??20);
     set("settingVillaLocal",settings.villaLocal??0);
@@ -8337,6 +8402,13 @@ async function saveSettings(){
     }
     settings.property=document.getElementById("settingProperty")?.value.trim()||settings.property||"";
     settings.location=document.getElementById("settingLocation")?.value.trim()||settings.location||"";
+    settings.phone=String(document.getElementById("settingHotelPhone")?.value||"").trim();
+    settings.invoicePhone2=String(document.getElementById("settingHotelPhone2")?.value||"").trim();
+    settings.invoiceEmail=String(document.getElementById("settingHotelInvoiceEmail")?.value||"").trim();
+    if(settings.invoiceEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.invoiceEmail)){
+        alert("Enter a valid Hotel Email (Invoice) address.");
+        return;
+    }
     settings.maxGuests=Math.max(0,Number(document.getElementById("settingMaxGuests")?.value||0));
     settings.foodCostMarkup=Math.max(0,Number(document.getElementById("settingFoodCostMarkup")?.value||20));
     settings.villaLocal=Number(document.getElementById("settingVillaLocal")?.value||0);
@@ -8344,6 +8416,8 @@ async function saveSettings(){
     settings.roomRate=Number(document.getElementById("settingRoomRate")?.value||0);
     settings.rooms=(settings.rooms||[]).map(r=>({...r,rate:Number.isFinite(Number(r?.rate))?Math.max(0,Number(r.rate)):Math.max(0,Number(settings.roomRate||0))}));
     settings.rateMatrix=normalizeRateMatrix(settings.rateMatrix);
+    const localProperty=properties.find(p=>String(p.id)===String(currentPropertyId));
+    if(localProperty){localProperty.phone=settings.phone;localProperty.invoicePhone2=settings.invoicePhone2;localProperty.invoiceEmail=settings.invoiceEmail;}
     saveData();
     renderAll();
     try{
@@ -12718,6 +12792,10 @@ function viewPOSInvoice(saleId){if(!hasActionPermission('pos.request_bill')){ale
     if(!sale){alert("Restaurant sale not found.");return;}
     if(!sale.invoiceNo){sale.invoiceNo=nextPOSInvoiceNo();saveData();try{renderPOSInvoices();}catch(e){}}
     const p=settings||{};
+    const invoiceProperty=getProperty(sale.propertyId||currentPropertyId)||{};
+    const invoiceContact=String(invoiceProperty.phone||p.phone||p.contactPhone||'').trim();
+    const invoicePhone2=String(invoiceProperty.invoicePhone2||p.invoicePhone2||'').trim();
+    const invoiceEmail=String(invoiceProperty.invoiceEmail||p.invoiceEmail||'').trim();
     const r=reservations.find(x=>x.id===sale.reservationId);
     const rows=(sale.items||[]).map(i=>{
         const q=Number(i.qty||0),pr=Number(i.price||0);
@@ -12731,7 +12809,7 @@ function viewPOSInvoice(saleId){if(!hasActionPermission('pos.request_bill')){ale
     if(!w){alert("Please allow pop-ups in your browser to print the invoice.");return;}
     const css="@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.36;width:72mm;max-width:72mm;margin:0 auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h1{font-size:21px;line-height:1.15;margin:0;font-weight:800}h2{font-size:17px;line-height:1.2;margin:4px 0 0}.c{text-align:center}.m{color:#333;font-size:13px}.meta{margin-top:10px}.meta div{display:flex;justify-content:space-between;gap:7px;font-size:13px;line-height:1.36;margin:4px 0}.meta div>*:first-child{flex:0 1 auto}.meta div>*:last-child{text-align:right;overflow-wrap:anywhere;min-width:0}table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;font-size:13px}th,td{padding:6px 2px;border-bottom:1px dashed #999;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-weight:800}th:first-child,td:first-child{width:43%}th:nth-child(2),td:nth-child(2){width:10%}th:nth-child(3),td:nth-child(3){width:23%}th:nth-child(4),td:nth-child(4){width:24%}th.r,td.r{text-align:right;font-variant-numeric:tabular-nums}.tot{display:flex;justify-content:space-between;gap:5px;font-size:19px;font-weight:900;margin-top:12px;border-top:2px solid #111;padding-top:8px;overflow-wrap:anywhere}.tot span:last-child{text-align:right;font-variant-numeric:tabular-nums}.ft{margin-top:16px;text-align:center;font-size:13px;color:#333}.np{font-size:13px;margin-top:16px;text-align:center}.np button{padding:9px 12px;font-size:15px}.receipt-print-help{font-size:12px;color:#333;margin:10px 0}@media screen{body{outline:1px dashed #ccc;margin:12px auto}}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.np{display:none!important}table tr,.meta div,.tot{break-inside:avoid;page-break-inside:avoid}}";
     const html="<html><head><title>Invoice "+escapeHtml(sale.invoiceNo)+"</title><style>"+css+"</style></head><body>"
-      +"<div class='c'><h1>"+escapeHtml(p.property||"Hotel")+"</h1>"+(p.location?"<div class='m'>"+escapeHtml(p.location)+"</div>":"")+"<h2>"+escapeHtml(sale.outletName||"Restaurant")+"</h2><div class='m'>RESTAURANT INVOICE</div></div>"
+      +"<div class='c'><h1>"+escapeHtml(p.property||"Hotel")+"</h1>"+(p.location?"<div class='m'>"+escapeHtml(p.location)+"</div>":"")+(invoiceContact?"<div class='m'>Tel 1: "+escapeHtml(invoiceContact)+"</div>":"")+(invoicePhone2?"<div class='m'>Tel 2: "+escapeHtml(invoicePhone2)+"</div>":"")+(invoiceEmail?"<div class='m'>Email: "+escapeHtml(invoiceEmail)+"</div>":"")+"<h2>"+escapeHtml(sale.outletName||"Restaurant")+"</h2><div class='m'>RESTAURANT INVOICE</div></div>"
       +"<div class='meta' style='margin-top:14px'>"
       +"<div><span>Invoice No</span><strong>"+escapeHtml(sale.invoiceNo)+"</strong></div>"
       +"<div><span>Date / Time</span><span>"+escapeHtml(sale.dateTime||sale.date||"")+"</span></div>"
@@ -12787,7 +12865,7 @@ function signatureReceiptFromSale(sale, meta) {
     tableName:String(sale.tableName||(sale.tableNo?'Table '+sale.tableNo:'Restaurant')),pax:Math.max(0,Number(sale.pax||0)),
     guestName:String(sale.customerName||(sale.customerType==='In-House'?'In-House Guest':'Walk-In Customer')),
     time:String(sale.dateTime||sale.date||''),outletName:String(sale.outletName||'Restaurant'),paperWidth:meta.paperWidth,items,test:false,
-    receipt:{hotelName:String(meta.property.property||'Hotel'),hotelAddress:String(meta.property.location||''),businessDate:String(sale.businessDate||sale.date||''),cashier:String(sale.cashier||''),paymentMethod:String(sale.paymentMethod||'Cash'),currency:'LKR',
+    receipt:{hotelName:String(meta.property.property||'Hotel'),hotelAddress:String(meta.property.location||''),hotelPhone:[String(meta.property.phone||settings?.phone||'').trim(),String(meta.property.invoicePhone2||settings?.invoicePhone2||'').trim()].filter(Boolean).join(' / '),hotelEmail:String(meta.property.invoiceEmail||settings?.invoiceEmail||''),businessDate:String(sale.businessDate||sale.date||''),cashier:String(sale.cashier||''),paymentMethod:String(sale.paymentMethod||'Cash'),currency:'LKR',
       subtotal:subtotal/100,discount:discount/100,serviceCharge:service/100,serviceChargeRate:Number(tax.serviceChargeRate||0),vat:vat/100,vatRate:Number(tax.vatRate||0),
       adjustment:(total-(subtotal-discount+service+vat))/100,total:total/100,taxApplied:tax.taxApplied===true||sale.paymentMethod!=='Room Charge'||service>0||vat>0,copy:false,voided:!!(sale.voided||sale.isVoided||sale.status==='Voided')}
   };
@@ -12797,7 +12875,7 @@ function signatureReceiptFromTable(table, meta) {
   if(!table.items?.length)throw new Error('Add items before printing the check.');
   const payload={jobId:'',propertyId:String(currentPropertyId),station:'BOT',documentType:'check',ticketNo:'CHECK-'+String(table.tableNo||table.id),tableName:String(table.name||'Restaurant'),pax:Math.max(0,Number(table.pax||0)),guestName:String(table.guestName||'Walk-In Customer'),time:localDateTime(),outletName:String(outlet?.name||'Restaurant'),paperWidth:meta.paperWidth,test:false,
     items:table.items.map(item=>({id:String(item.id||''),name:String(item.name||'Item'),qty:Number(item.qty),unitPrice:Number(item.price)*bill.rate,amount:Math.round(Number(item.price)*Number(item.qty)*bill.rate*100)/100,notes:''})),
-    receipt:{hotelName:String(meta.property.property||'Hotel'),hotelAddress:String(meta.property.location||''),businessDate:cashierBusinessDate(),cashier:String(currentUser?.username||''),paymentMethod:bill.method,currency:'LKR',subtotal:bill.subtotal,discount:bill.discount,serviceCharge:bill.serviceCharge,serviceChargeRate:bill.serviceChargeRate,vat:bill.tax,vatRate:bill.vatRate,adjustment:0,total:bill.total,taxApplied:bill.taxApplied,copy:false,voided:false}};
+    receipt:{hotelName:String(meta.property.property||'Hotel'),hotelAddress:String(meta.property.location||''),hotelPhone:[String(meta.property.phone||settings?.phone||'').trim(),String(meta.property.invoicePhone2||settings?.invoicePhone2||'').trim()].filter(Boolean).join(' / '),hotelEmail:String(meta.property.invoiceEmail||settings?.invoiceEmail||''),businessDate:cashierBusinessDate(),cashier:String(currentUser?.username||''),paymentMethod:bill.method,currency:'LKR',subtotal:bill.subtotal,discount:bill.discount,serviceCharge:bill.serviceCharge,serviceChargeRate:bill.serviceChargeRate,vat:bill.tax,vatRate:bill.vatRate,adjustment:0,total:bill.total,taxApplied:bill.taxApplied,copy:false,voided:false}};
   return payload;
 }
 async function signatureReceiptFingerprint(payload) {
@@ -13368,7 +13446,6 @@ function refreshFNBTableService(){
   ${String(i.notes||i.specialInstructions||'').trim()?`<div style="color:#9a3412;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere">Special: ${escapeHtml(String(i.notes||i.specialInstructions||''))}</div>`:'<span style="color:#64748b">No special remarks</span>'}
   ${hasActionPermission('pos.edit_quantity')?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px"><button type="button" class="btn btn-secondary btn-small" onclick="signaturePOSEditLineRemark('${escapeHtml(String(i.id))}')">${String(i.notes||i.specialInstructions||'').trim()?'Edit Remark':'+ Remark'}</button><button type="button" class="btn btn-secondary btn-small" onclick="signaturePOSAddRemarkVariant('${escapeHtml(String(i.id))}')">+ Separate Item</button></div>`:''}
  </div></div><div class="pos-qty-stepper"><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',-1)">−</button><b>${Number(i.qty||0)}</b><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',1)">+</button></div><strong class="pos-line-total">${posMoney(fnbLineTotal(i))}</strong></div>`).join(''):'<div class="pos-empty-lines">No items added yet. Choose menu items in the centre panel.</div>'}</div>
- <div class="pos-payment-method"><label for="fnbTablePaymentMethod">Payment Method</label><select id="fnbTablePaymentMethod" ${!hasActionPermission('pos.close_table')?'disabled':''} onchange="updateFNBPaymentMethod(this.value)">${["Cash","Card","Room Charge"].map(method=>`<option value="${method}" ${bill.method===method?"selected":""}>${method}</option>`).join("")}</select></div>
  <div class="pos-bill-summary">${signatureFNBBillRows(bill)}</div><div class="pos-bill-total"><span>BILL TOTAL</span><strong>${signatureFNBBillMoney(bill.total)}</strong></div>${signatureFNBBillNote(bill)?`<p class="pos-billing-note">${escapeHtml(signatureFNBBillNote(bill))}</p>`:""}
  <div class="pos-bill-actions">${hasActionPermission('pos.discount')?'<button class="btn pos-discount-btn" type="button" onclick="signaturePOSApplyDiscount()">Discount</button>':''}${hasActionPermission('pos.request_bill')?'<button class="btn pos-view-btn" type="button" onclick="printPOSInvoiceForActiveTable()">View Bill</button><button class="btn pos-print-btn" type="button" onclick="printFNBCheckToBOT()">Print Check / PDF</button>':''}${hasActionPermission('pos.kot')?'<button class="btn pos-kot-btn" type="button" onclick="sendFNBTableTickets()">KOT / BOT</button>':''}</div>
  <div class="pos-bill-actions">${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSSplitTable()">Split Table</button>':''}${hasActionPermission('pos.transfer_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSTransferTable()">Transfer Table</button>':''}${hasActionPermission('pos.merge_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSMergeTable()">Merge Table</button>':''}</div>
@@ -13426,10 +13503,49 @@ function printPOSInvoiceForActiveTable(){
  const lines=t.items.map(i=>`<tr><td>${escapeHtml(i.name)} × ${Number(i.qty||0)}</td><td style="text-align:right">${signatureFNBBillMoney(Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100)}</td></tr>`).join('');
  const w=window.open('','_blank');
  if(!w){alert('Please allow pop-ups to view / print the bill.');return;}
- w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Check ${escapeHtml(t.name)}</title><style>@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font:14px/1.4 Arial,Helvetica,sans-serif;color:#111;width:72mm;max-width:72mm;margin:12px auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h2{text-align:center;font-size:19px;margin:2px 0 10px}table{width:100%;border-collapse:collapse;table-layout:fixed}td{padding:7px 2px;border-bottom:1px dashed #999;vertical-align:top}td:first-child{width:65%}td:last-child{text-align:right}.summary{margin-top:12px}.summary>div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;break-inside:avoid}.summary>div>*:last-child{text-align:right}.total{font-size:21px;font-weight:900;text-align:right;margin-top:13px;border-top:2px solid #111;padding-top:7px}.note{font-size:13px;color:#333;line-height:1.4}.np{margin-top:12px;font-size:12px}.np button{font-size:15px;padding:8px}.np p{margin:7px 0}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important}.np{display:none!important}tr,.summary>div,.total{break-inside:avoid}}</style></head><body><h2>${escapeHtml(outlet?.name||'Restaurant')}<br>ORDER CHECK</h2><p>${escapeHtml(t.name)} · ${Number(t.pax||2)} Pax<br>${escapeHtml(t.guestName||'Walk-In')}<br>${escapeHtml(localDateTime())}<br>Payment: ${escapeHtml(bill.method)}</p><table>${lines}</table><div class="summary">${signatureFNBBillRows(bill)}</div><div class="total">Total: ${signatureFNBBillMoney(bill.total)}</div>${signatureFNBBillNote(bill)?'<p class="note">'+escapeHtml(signatureFNBBillNote(bill))+'</p>':''}<div class="np"><button type="button" onclick="window.print()">Browser Print / Save PDF</button><p>For 80mm receipts choose 80mm paper, 100% scale, no margins, and turn off headers/footers. For direct printing use Print Check (BOT).</p></div></body></html>`);
+ w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Check ${escapeHtml(t.name)}</title><style>@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font:14px/1.4 Arial,Helvetica,sans-serif;color:#111;width:72mm;max-width:72mm;margin:12px auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h2{text-align:center;font-size:19px;margin:2px 0 10px}table{width:100%;border-collapse:collapse;table-layout:fixed}td{padding:7px 2px;border-bottom:1px dashed #999;vertical-align:top}td:first-child{width:65%}td:last-child{text-align:right}.summary{margin-top:12px}.summary>div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;break-inside:avoid}.summary>div>*:last-child{text-align:right}.total{font-size:21px;font-weight:900;text-align:right;margin-top:13px;border-top:2px solid #111;padding-top:7px}.note{font-size:13px;color:#333;line-height:1.4}.np{margin-top:12px;font-size:12px}.np button{font-size:15px;padding:8px}.np p{margin:7px 0}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important}.np{display:none!important}tr,.summary>div,.total{break-inside:avoid}}</style></head><body><h2>${escapeHtml(outlet?.name||'Restaurant')}<br>ORDER CHECK</h2>${String(getProperty(currentPropertyId)?.phone||settings?.phone||'').trim()?`<p style="text-align:center;font-size:12px">Tel: ${escapeHtml(String(getProperty(currentPropertyId)?.phone||settings?.phone||''))}</p>`:''}<p>${escapeHtml(t.name)} · ${Number(t.pax||2)} Pax<br>${escapeHtml(t.guestName||'Walk-In')}<br>${escapeHtml(localDateTime())}<br>Payment: ${escapeHtml(bill.method)}</p><table>${lines}</table><div class="summary">${signatureFNBBillRows(bill)}</div><div class="total">Total: ${signatureFNBBillMoney(bill.total)}</div>${signatureFNBBillNote(bill)?'<p class="note">'+escapeHtml(signatureFNBBillNote(bill))+'</p>':''}<div class="np"><button type="button" onclick="window.print()">Browser Print / Save PDF</button><p>For 80mm receipts choose 80mm paper, 100% scale, no margins, and turn off headers/footers. For direct printing use Print Check (BOT).</p></div></body></html>`);
  w.document.close();
 }
-function selectFNBTable(id){
+let signatureFNBPendingTableId="";
+let signatureFNBPendingOrderType="";
+function signatureFNBGuestCancel(){
+  signatureFNBPendingTableId="";signatureFNBPendingOrderType="";
+  document.getElementById('signatureFNBGuestTypeModal')?.classList.remove('show');
+}
+function signatureFNBGuestChoose(type){
+  if(!signatureFNBPendingTableId)return;
+  signatureFNBPendingOrderType=type;
+  document.getElementById('signatureFNBTypeInhouse')?.classList.toggle('selected',type==='In-House');
+  document.getElementById('signatureFNBTypeWalkin')?.classList.toggle('selected',type==='Walk-In');
+  document.getElementById('signatureFNBRoomPicker').style.display=type==='In-House'?'block':'none';
+  document.getElementById('signatureFNBWalkPicker').style.display=type==='Walk-In'?'block':'none';
+}
+function signatureFNBGuestPrompt(table){
+  signatureFNBPendingTableId=String(table.id);signatureFNBPendingOrderType='';
+  const dlg=document.getElementById('signatureFNBGuestTypeModal');
+  document.getElementById('signatureFNBGuestTypeTitle').textContent='Open '+String(table.name||'Table');
+  document.getElementById('signatureFNBGuestName').value='';
+  const list=reservations.filter(r=>r.status==='Checked-In'&&String(r.propertyId||currentPropertyId)===String(currentPropertyId));
+  document.getElementById('signatureFNBGuestRoom').innerHTML='<option value="">Select Room / Guest</option>'+list.map(r=>`<option value="${escapeHtml(String(r.id))}">${escapeHtml(getRoomLabel(r.roomId))} · ${escapeHtml(r.guestName)} — ${escapeHtml(r.bookingNo)}</option>`).join('');
+  document.getElementById('signatureFNBTypeInhouse').classList.remove('selected');
+  document.getElementById('signatureFNBTypeWalkin').classList.remove('selected');
+  document.getElementById('signatureFNBRoomPicker').style.display='none';
+  document.getElementById('signatureFNBWalkPicker').style.display='none';
+  dlg.classList.add('show');
+}
+function signatureFNBGuestConfirm(){
+  const id=signatureFNBPendingTableId,type=signatureFNBPendingOrderType;
+  if(!id||!type){alert('Select In-House or Walk-In first.');return;}
+  if(!hasActionPermission('pos.open_table')){alert('Open Table permission is required.');return;}
+  const t=fnbTableById(id);if(!t){alert('Table is unavailable. Refresh tables.');signatureFNBGuestCancel();return;}
+  const guestId=type==='In-House'?document.getElementById('signatureFNBGuestRoom').value:'';
+  const guest=guestId?reservations.find(r=>String(r.id)===String(guestId)&&r.status==='Checked-In'&&String(r.propertyId||currentPropertyId)===String(currentPropertyId)):null;
+  if(type==='In-House'&&!guest){alert('Please select a checked-in room / guest.');return;}
+  const guestName=type==='In-House'?String(guest.guestName||''):String(document.getElementById('signatureFNBGuestName').value||'').trim();
+  signatureFNBGuestCancel();
+  selectFNBTable(id,{customerType:type,guestId,guestName});
+}
+function selectFNBTable(id, initialGuest=null){
  if(!currentUser){showLoginScreen();return;}
  if(!canAccessPage("pos")){alert("Access denied. Restaurant POS has not been assigned to your user account.");return;}
  if(!hasActionPermission("pos.view_tables")){alert("Access denied. View Restaurant Tables has not been assigned to your user account.");return;}
@@ -13442,9 +13558,14 @@ function selectFNBTable(id){
    t=(fnbTables||[]).find(x=>String(x?.tableNo||"").replace(/^0+/,'')===n);
  }
  if(!t){alert("Table could not be loaded. Please use Refresh Tables once and try again.");return;}
+ if(t.status!=="Open" && !initialGuest){
+   if(!hasActionPermission('pos.open_table')){alert('Open Table permission is required.');return;}
+   signatureFNBGuestPrompt(t);return;
+ }
  if(t.status!=="Open"){
    if(!hasActionPermission("pos.open_table")){alert("Access denied. Open / Reopen Table has not been assigned to your user account.");return;}
    t.status="Open";t.items=Array.isArray(t.items)?t.items:[];t.kotNo=Number(t.kotNo||0);t.botNo=Number(t.botNo||0);t.customerType=t.customerType||"Walk-In";t.guestId=t.guestId||"";t.guestName=t.guestName||"";
+   if(initialGuest){t.customerType=initialGuest.customerType;t.guestId=initialGuest.guestId||"";t.guestName=initialGuest.guestName||"";}
  }
  signatureReconcilePrintReceipts(String(currentPropertyId),t);
  fnbEnsureHistory(t);t.pax=Math.max(1,Number(t.pax||2));document.getElementById("pos")?.classList.remove("pos-table-first");document.getElementById("pos")?.classList.add("pos-order-active");activeFNBTableId=String(t.id);window.__signatureActiveFNBTableNo=String(t.tableNo||"");posOrder=t.items.map(i=>({...i}));
@@ -13746,6 +13867,51 @@ async function sendFNBTableTickets() {
 }
 /* End FIX38 direct printing. */
 
+/* FIX53: choose a payment method only when Pay & Close is requested.
+   No selection or cancelled dialog changes the saved table or its invoice. */
+let signatureFNBPaymentDialogActive=false;
+function signatureFNBChoosePaymentOnClose(table){
+  if(signatureFNBPaymentDialogActive)return Promise.resolve(null);
+  signatureFNBPaymentDialogActive=true;
+  return new Promise(resolve=>{
+    const overlay=document.createElement('div');
+    overlay.id='signatureFNBPaymentModal';
+    overlay.setAttribute('role','presentation');
+    overlay.style.cssText='position:fixed;inset:0;z-index:2000000;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:15px';
+    const card=document.createElement('div');
+    card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-label','Choose payment method');
+    card.style.cssText='width:min(440px,100%);background:white;color:#17251d;border-radius:14px;padding:22px;box-shadow:0 20px 55px #0004';
+    const heading=document.createElement('h3');heading.textContent='Pay & Close Table';heading.style.margin='0 0 5px';card.append(heading);
+    const sub=document.createElement('p');sub.textContent=(table.name||'Table')+' — Select payment method';sub.style.cssText='color:#64748b;font-size:13px;margin:0 0 15px';card.append(sub);
+    const choices=document.createElement('div');choices.style.cssText='display:grid;gap:9px';
+    let closed=false;
+    const priorFocus=document.activeElement;
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();finish(null);}};
+    const finish=value=>{
+      if(closed)return;closed=true;
+      document.removeEventListener('keydown',onKey,true);
+      overlay.remove();signatureFNBPaymentDialogActive=false;
+      try{priorFocus?.focus?.();}catch(_){}
+      resolve(value);
+    };
+    const allowed=method=>method==='Cash' ? hasActionPermission('pos.cash') : method==='Card' ? hasActionPermission('pos.card') : hasActionPermission('pos.room_charge')&&hasActionPermission('pos.room_post')&&table.customerType==='In-House'&&!!table.guestId;
+    ['Cash','Card','Room Charge'].forEach(method=>{
+      const btn=document.createElement('button');btn.type='button';btn.className='btn';
+      btn.style.cssText='width:100%;padding:15px;text-align:left;border:1px solid #cbd5e1;background:#f8fafc;color:#17251d;border-radius:9px;font-size:16px';
+      let amount='';try{amount=' — '+signatureFNBBillMoney(signatureFNBTableBill(table,method).total);}catch(_){}
+      btn.textContent=method+amount;
+      btn.disabled=!allowed(method);
+      if(btn.disabled){btn.style.opacity='.4';btn.title=method==='Room Charge'?'Requires an in-house guest and Room Charge permission':'Payment permission is not assigned';}
+      btn.onclick=()=>finish(method);choices.append(btn);
+    });
+    card.append(choices);
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn-secondary';cancel.textContent='Cancel / Back to Order';cancel.style.cssText='margin-top:13px;width:100%;padding:12px';cancel.onclick=()=>finish(null);card.append(cancel);
+    overlay.append(card);document.body.append(overlay);
+    document.addEventListener('keydown',onKey,true);
+    const first=choices.querySelector('button:not(:disabled)');(first||cancel).focus();
+  });
+}
+
 async function settleFNBTable(){
  const propertyId=String(currentPropertyId||''), tableId=String(activeFNBTableId||''), flightKey=propertyId+':'+tableId;
  if(signatureFNBSettlementFlights.has(flightKey))return;
@@ -13765,7 +13931,9 @@ async function settleFNBTable(){
    if(confirm('There are unsent KOT/BOT items. Send them before settling this table?'))sendFNBTableTickets();
    return;
  }
- const method=signatureFNBPaymentMethod(t);
+ const method=await signatureFNBChoosePaymentOnClose(order);
+ if(!method)return;
+ if(String(currentPropertyId)!==propertyId || String(activeFNBTableId)!==tableId || fnbTableById(tableId)?.status!=='Open'){alert('Table selection changed. Please reopen Pay & Close.');return;}
  if(!hasActionPermission('pos.settlement')){alert('Access denied. POS settlement permission is required.');return;}
  if(method==='Cash'&&!hasActionPermission('pos.cash')){alert('Access denied. Take Cash Payment has not been assigned to your user account.');return;}
  if(method==='Card'&&!hasActionPermission('pos.card')){alert('Access denied. Take Card Payment has not been assigned to your user account.');return;}
@@ -23914,7 +24082,7 @@ document.addEventListener('click',function(e){const b=e.target?.closest?.('butto
     'bookingTypes','rateMatrix','roomRateMatrix','roomRateMatrixLocal','roomRateMatrixForeign',
     'rateAllocationMatrix','rateAllocationMatrixLocal','rateAllocationMatrixForeign',
     'roomTypes','mealPlanFoodPercentages','licenseHolder','licenseKey','supportContact',
-    'installationId','experiences','eventBookings',
+    'installationId','experiences','eventBookings','invoicePhone2','invoiceEmail',
     'restaurants','posMenu','selectedPOSOutletId'
   ];
   function mergeCloudConfig(property,row){
@@ -27909,7 +28077,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     'bookingTypes','rateMatrix','roomRateMatrix','roomRateMatrixLocal','roomRateMatrixForeign',
     'rateAllocationMatrix','rateAllocationMatrixLocal','rateAllocationMatrixForeign',
     'roomTypes','mealPlanFoodPercentages','licenseHolder','licenseKey','supportContact',
-    'installationId','experiences','eventBookings',
+    'installationId','experiences','eventBookings','invoicePhone2','invoiceEmail',
     'restaurants','posMenu','selectedPOSOutletId'
   ];
 
@@ -27947,16 +28115,18 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       settings_data:merged,
       name:String(settings.property||row.name||''),
       address:String(settings.location||row.address||''),
-      city:String(settings.location||row.city||'')
+      city:String(settings.location||row.city||''),
+      phone:String(settings.phone??row.phone??'').trim()
     };
 
     const {data:verifiedRow,error:updateError}=await client.from('properties')
       .update(payload)
       .eq('id',String(cloudId))
-      .select('id,settings_data')
+      .select('id,settings_data,phone')
       .maybeSingle();
     if(updateError)throw updateError;
     if(!verifiedRow) throw new Error('Supabase did not return the property after the cloud update. The update may be blocked by RLS or the property ID is not writable.');
+    if(String(verifiedRow.phone||'')!==String(payload.phone||''))throw new Error('Hotel phone number was not verified in cloud.');
     const saved=(verifiedRow.settings_data&&typeof verifiedRow.settings_data==='object')?verifiedRow.settings_data:{};
 
     /* v2.1.248 — JSONB verification hardening. PostgreSQL JSONB can return
@@ -31976,6 +32146,32 @@ async function repairPOSTablesAfterRevenueClear(){
  if(typeof oldRender==='function')window.renderHR=function(){const result=oldRender.apply(this,arguments);decoratePayroll();return result;};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',decoratePayroll);else decoratePayroll();
 })();
+</script>
+
+<style id="signature-pos-fix55-invoice-navigation">
+/* FIX55: invoice history is a separate screen, not part of table ordering. */
+#pos.pos-invoices-active .pos-workspace{display:none!important;}
+#pos.pos-invoices-active .pos-invoices-section{display:block!important;}
+#pos.pos-table-first:not(.pos-invoices-active) .pos-invoices-section,
+#pos.pos-order-active:not(.pos-invoices-active) .pos-invoices-section{display:none!important;}
+#pos.pos-order-active .pos-tables-panel .pos-panel-actions button[onclick="signatureShowPOSInvoices()"]{display:none!important;}
+</style>
+<script id="signature-pos-fix55-invoice-navigation">
+function signatureShowPOSInvoices(){
+  const pos=document.getElementById('pos');
+  if(!pos || pos.classList.contains('pos-order-active')) return;
+  pos.classList.add('pos-invoices-active');
+  if(typeof renderPOSInvoices==='function') renderPOSInvoices();
+  pos.scrollIntoView({block:'start'});
+}
+function signatureBackFromPOSInvoices(){
+  const pos=document.getElementById('pos');
+  if(!pos) return;
+  pos.classList.remove('pos-invoices-active');
+  pos.classList.remove('pos-order-active');
+  pos.classList.add('pos-table-first');
+  pos.scrollIntoView({block:'start'});
+}
 </script>
 </body>
 </html>
