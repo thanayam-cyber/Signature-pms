@@ -1236,7 +1236,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <section class="page pos-table-first" id="pos">
   <div class="section pos-topbar">
     <div class="section-header"><div><h3>Signature PMS · Restaurant POS</h3><div id="posOutletContext" class="pos-subtitle">Select restaurant / outlet</div></div>
-      <div class="pos-outlet-picker"><label for="posOutlet">Outlet</label><select id="posOutlet" onchange="selectPOSOutlet(this.value)"></select><button class="btn btn-secondary btn-small pos-back-pms" type="button" onclick="exitPOSWorkspace()" title="Return to Signature PMS">← Back to PMS</button></div>
+      <div class="pos-outlet-picker"><label for="posOutlet">Outlet</label><select id="posOutlet" onchange="selectPOSOutlet(this.value)"></select><button class="btn btn-secondary btn-small pos-back-pms" type="button" id="posBackToPMSBtn" onclick="exitPOSWorkspace()" title="Return to Signature PMS">← Back to PMS</button><button class="btn btn-secondary btn-small" type="button" onclick="logout()" title="Sign out of Signature PMS">Logout</button></div>
     </div>
   </div>
   <div class="pos-workspace">
@@ -4541,6 +4541,8 @@ function logout(){
     if(!confirm("Do you want to logout?"))
         return;
 
+    // Restore the normal shell before showing login, including POS-only users.
+    document.body.classList.remove("pos-workspace-mode");
     clearSession();
     const cloudClient=initSupabaseClient();
     if(cloudClient) cloudClient.auth.signOut().catch(err=>console.warn("Supabase sign-out failed:",err));
@@ -6284,9 +6286,21 @@ window.renderEngineering=render;window.renderEngineeringJobs=renderJobs;window.o
 ========================================================= */
 
 window.__signatureLastPMSPage = window.__signatureLastPMSPage || "dashboard";
+function signaturePOSReturnPage(){
+    const last=window.__signatureLastPMSPage||"dashboard";
+    if(last!=="pos" && canAccessPage(last)) return last;
+    // Do not navigate POS-only staff into a restricted dashboard/settings page.
+    const candidates=["dashboard","frontoffice","reservations","cashiershift","reports"];
+    return candidates.find(page=>canAccessPage(page))||null;
+}
+function signatureUpdatePOSExitControls(){
+    const back=document.getElementById("posBackToPMSBtn");
+    if(back) back.style.display=signaturePOSReturnPage()?"":"none";
+}
 function exitPOSWorkspace(){
-    const returnPage=window.__signatureLastPMSPage||"dashboard";
-    showPage(returnPage);
+    const returnPage=signaturePOSReturnPage();
+    if(returnPage) showPage(returnPage);
+    else signatureUpdatePOSExitControls();
 }
 
 function showPage(page,button=null){
@@ -6301,6 +6315,7 @@ function showPage(page,button=null){
                 window.__signatureLastPMSPage=activePage.id;
         }
         document.body.classList.add("pos-workspace-mode");
+        signatureUpdatePOSExitControls();
     }else{
         if(!document.body.classList.contains("pos-workspace-mode"))
             window.__signatureLastPMSPage=page;
