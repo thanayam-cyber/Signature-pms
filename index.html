@@ -666,6 +666,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 }
 </style>
 <!-- FIX61: targeted F&B cashier shift time-boundary and reconciliation patch, based on deployed FIX57. -->
+<!-- FIX62 F&B Cashier Shift: canonical single writer, cloud-confirmed Open/Close, pending row protection. -->
 </head>
 <body data-customer-build="true" data-pms-patch="v2.1.209-property-user-report-permission-fix">
 <!-- =========================================================
@@ -15518,7 +15519,7 @@ function fnbOpenCashierShift(){
   const shift={id:"FNB-CS_"+Date.now()+"_"+Math.random().toString(36).slice(2,7),propertyId:currentPropertyId,date,outletId,outletName:String(outlet.name||"Outlet"),cashier,openingFloat:opening,openedAt:localDateTime(),openedAtISO:new Date().toISOString(),status:"Open"};
   rows.push(shift);saveFnbCashierShiftRows(rows);
   logAudit("FNB_CASHIER_SHIFT_OPENED",shift.id,"F&B cashier shift opened — "+shift.outletName+" — "+cashier+" — opening float "+opening,currentPropertyId);
-  fnbRefreshCashierShift();alert("F&B cashier shift opened successfully for "+shift.outletName+".");
+  fnbRefreshCashierShift();
 }
 function fnbCloseCashierShift(id){
   if(!hasActionPermission('pos.shift_openclose')){alert('Access denied. POS cashier shift permission is required.');return;}
@@ -26512,8 +26513,8 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   }
   async function publish(){
     try{
-      const a=await push(DAILY_KEY),b=await push(SHIFT_KEY);
-      return !!(a||b);
+      const a=await push(DAILY_KEY);
+      return !!a;
     }catch(e){
       console.warn('F&B closing cloud save failed:',e);
       return false;
@@ -26535,8 +26536,8 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   }
   function bind(){
     wrap('fnbCloseOutlet','daily');
-    wrap('fnbOpenCashierShift','shift');
-    wrap('fnbCloseCashierShift','shift');
+    // FIX62: Shift updates are handled synchronously by v415 canonical sync.
+
   }
   function boot(){
     bind();
@@ -26549,283 +26550,11 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
 </script>
-<script id="v2-1-410-fnb-cashier-shift-open-persist-fix">
-/* v2.1.410 — Cashier Shift Open persistence. Existing shift status is preserved.
-   After Open Shift is confirmed, publish the newly-created Open row immediately,
-   then hydrate from the cloud. */
-(function(){
-  'use strict';
-  if(window.__signatureV410FnbShiftOpenFix)return;
-  window.__signatureV410FnbShiftOpenFix=true;
-  function bind(){
-    const fn=window.fnbOpenCashierShift;
-    if(typeof fn!=='function'||fn.__v410)return;
-    const w=function(){
-      const before=(()=>{try{return JSON.parse(localStorage.getItem('signature_pms_fnb_cashier_shifts_v231')||'[]');}catch(e){return[];}})();
-      const r=fn.apply(this,arguments);
-      setTimeout(async()=>{
-        try{
-          if(window.signatureFnbClosingCloud&&typeof window.signatureFnbClosingCloud.publishShift==='function'){
-            await window.signatureFnbClosingCloud.publishShift();
-            await new Promise(res=>setTimeout(res,100));
-            if(typeof window.signatureFnbClosingCloud.hydrate==='function')await window.signatureFnbClosingCloud.hydrate(true);
-          }
-        }catch(e){console.warn('F&B cashier shift open persistence failed:',e);}
-      },350);
-      return r;
-    };
-    w.__v410=true;
-    window.fnbOpenCashierShift=w;
-  }
-  [250,1000,2500].forEach(ms=>setTimeout(bind,ms));
-})();
-</script>
-<script id="v2-1-411-fnb-cashier-shift-cloud-source-fix">
-/* v2.1.411 — F&B Cashier Shift cloud source-of-truth repair.
-   For the same property/outlet/business date, Admin and Reception must render
-   the exact same cloud shift record. Cloud rows replace stale local rows for
-   the active property; local rows for other properties are preserved.
-   No payroll, accounting, login, POS, purchasing, or reconciliation status is changed. */
-(function(){
-  'use strict';
-  if(window.__signatureV411FnbShiftCloudSource)return;
-  window.__signatureV411FnbShiftCloudSource=true;
-  const TABLE='pms_cloud_records';
-  const SHIFT_KEY='signature_pms_fnb_cashier_shifts_v231';
-  const prop=()=>String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'');
-  const client=()=>typeof initSupabaseClient==='function'?initSupabaseClient():null;
-  function readLocal(){try{const v=JSON.parse(localStorage.getItem(SHIFT_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}}
-  function writeLocal(v){try{localStorage.setItem(SHIFT_KEY,JSON.stringify(Array.isArray(v)?v:[]));return true;}catch(e){return false;}}
-  async function getCloud(){
-    const c=client(),p=prop();
-    if(!c||!p)return null;
-    const ses=await c.auth.getSession();
-    const user=ses?.data?.session?.user;
-    if(!user)return null;
-    const q=await c.from(TABLE).select('data,updated_at').eq('property_id',p).eq('storage_key',SHIFT_KEY).maybeSingle();
-    if(q.error)throw q.error;
-    if(!q.data)return {rows:[],exists:false};
-    return {rows:Array.isArray(q.data.data)?q.data.data:[],exists:true,updatedAt:q.data.updated_at||null};
-  }
-  async function hydrateShift(){
-    try{
-      const p=prop(); if(!p)return false;
-      const cloud=await getCloud(); if(!cloud)return false;
-      if(!cloud.exists)return false;
-      const local=readLocal();
-      const other=local.filter(x=>String(x?.propertyId||'')!==p);
-      const mine=cloud.rows.map(x=>({...x,propertyId:p}));
-      /* Cloud is authoritative for the active property. This removes stale
-         Admin/Reception local copies that can make one window show Open while
-         the other shows Closed/none. */
-      writeLocal(other.concat(mine));
-      try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift();}catch(e){}
-      return true;
-    }catch(e){
-      console.warn('F&B cashier shift cloud-source refresh failed:',e);
-      return false;
-    }
-  }
-  async function publishShiftThenHydrate(){
-    try{
-      if(window.signatureFnbClosingCloud&&typeof window.signatureFnbClosingCloud.publishShift==='function'){
-        await window.signatureFnbClosingCloud.publishShift();
-      }
-      return await hydrateShift();
-    }catch(e){
-      console.warn('F&B cashier shift cloud publish failed:',e);
-      return false;
-    }
-  }
-  window.signatureFnbCashierShiftCloud={hydrate:hydrateShift,publishThenHydrate:publishShiftThenHydrate};
-  function bind(){
-    const fn=window.fnbOpenCashierShift;
-    if(typeof fn==='function'&&!fn.__v411){
-      const w=function(){
-        const r=fn.apply(this,arguments);
-        setTimeout(()=>publishShiftThenHydrate(),700);
-        return r;
-      };
-      w.__v411=true; window.fnbOpenCashierShift=w;
-    }
-  }
-  function boot(){
-    bind();
-    [600,1600,3000].forEach(ms=>setTimeout(bind,ms));
-    [1200,3000,6000].forEach(ms=>setTimeout(hydrateShift,ms));
-    // FIX19: v409/v415 own background cashier-shift refresh. Keep this
-    // script's initial hydration and explicit open-shift publish/hydrate path,
-    // but avoid a second 30s timer plus focus/visibility duplicate GETs.
-  }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
-})();
-</script><script id="v2-1-412-fnb-cashier-shift-open-persist-final-fix">
-(function(){
-  'use strict';
-  if(window.__signatureV412FnbShiftOpenFinal)return;
-  window.__signatureV412FnbShiftOpenFinal=true;
-  const KEY='signature_pms_fnb_cashier_shifts_v231';
-  const TABLE='pms_cloud_records';
-  function propertyId(){try{return String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'')}catch(e){return ''}}
-  function localRows(){try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[]}catch(e){return []}}
-  function render(){try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}}
-  async function publishExact(){
-    const c=typeof initSupabaseClient==='function'?initSupabaseClient():null; const p=propertyId();
-    if(!c||!p)return false;
-    const ses=await c.auth.getSession(); const user=ses?.data?.session?.user; if(!user)return false;
-    const rows=localRows().filter(x=>String(x?.propertyId||p)===p).map(x=>({...x,propertyId:p}));
-    const q=await c.from(TABLE).upsert({property_id:p,storage_key:KEY,data:rows,updated_by:user.id||null,updated_at:new Date().toISOString()},{onConflict:'property_id,storage_key'});
-    if(q.error)throw q.error; return true;
-  }
-  function bind(){
-    const fn=window.fnbOpenCashierShift; if(typeof fn!=='function'||fn.__v412)return;
-    const w=function(){
-      const before=localRows().length; const result=fn.apply(this,arguments);
-      setTimeout(async()=>{try{if(localRows().length>=before){await publishExact();render();}}catch(e){console.warn('F&B cashier shift final open publish failed:',e);render();}},250);
-      return result;
-    };
-    w.__v412=true; window.fnbOpenCashierShift=w;
-  }
-  [300,1200,2500,4500].forEach(ms=>setTimeout(bind,ms));
-})();
-</script>
+<!-- FIX63: obsolete v410 cashier sync wrapper disabled; canonical v415 handles shift sync -->
+<!-- FIX62: obsolete v411 cashier sync wrapper disabled; canonical v415 handles shift sync --><!-- FIX62: obsolete v412 cashier sync wrapper disabled; canonical v415 handles shift sync -->
 
-<script id="v2-1-413-fnb-cashier-shift-open-guard">
-(function(){
-  'use strict';
-  if(window.__signatureV413FnbShiftOpenGuard)return;
-  window.__signatureV413FnbShiftOpenGuard=true;
-  const KEY='signature_pms_fnb_cashier_shifts_v231';
-  const propertyId=()=>{try{return String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'')}catch(e){return ''}};
-  const read=()=>{try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
-  const write=a=>{try{localStorage.setItem(KEY,JSON.stringify(a||[]));return true}catch(e){return false}};
-  const render=()=>{try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}};
-  function same(a,b){return String(a?.id||'')===String(b?.id||'');}
-  function protect(row){
-    if(!row||String(row.status||'')!=='Open')return;
-    const p=propertyId();
-    let active=true, ticks=0;
-    const timer=setInterval(async()=>{
-      ticks++;
-      try{
-        const rows=read();
-        const found=rows.some(x=>same(x,row));
-        if(!found && active){
-          const others=rows.filter(x=>String(x?.propertyId||'')!==p || !same(x,row));
-          others.push(row);
-          write(others);
-          render();
-          if(window.signatureFnbCashierShiftCloud?.publishThenHydrate){
-            try{await window.signatureFnbCashierShiftCloud.publishThenHydrate();}catch(e){}
-          }
-        }
-        if(ticks>=15){active=false;clearInterval(timer);}
-      }catch(e){if(ticks>=15){active=false;clearInterval(timer);}}
-    },1000);
-  }
-  function bind(){
-    const fn=window.fnbOpenCashierShift;
-    if(typeof fn!=='function'||fn.__v413)return;
-    const w=function(){
-      const before=read();
-      const result=fn.apply(this,arguments);
-      const after=read();
-      const p=propertyId();
-      const added=after.find(x=>String(x?.propertyId||'')===p && String(x?.status||'')==='Open' && !before.some(y=>same(x,y)));
-      if(added)protect(added);
-      return result;
-    };
-    w.__v413=true;
-    window.fnbOpenCashierShift=w;
-  }
-  [300,1000,2000,4000].forEach(ms=>setTimeout(bind,ms));
-})();
-</script>
-<script id="v2-1-414-fnb-cashier-shift-cloud-key-fix">
-(function(){
-  'use strict';
-  if(window.__signatureV414FnbShiftCloudKey)return;
-  window.__signatureV414FnbShiftCloudKey=true;
-  const TABLE='pms_cloud_records';
-  const PROPKEY='signature_pms_fnb_cashier_shifts';
-  const LEGACY='signature_pms_fnb_cashier_shifts_v231';
-  const prop=()=>String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'');
-  const client=()=>typeof initSupabaseClient==='function'?initSupabaseClient():null;
-  const read=(k)=>{try{const a=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
-  const write=(k,a)=>{try{localStorage.setItem(k,JSON.stringify(Array.isArray(a)?a:[]));return true}catch(e){return false}};
-  async function auth(){
-    const c=client(),p=prop(); if(!c||!p)return null;
-    const s=await c.auth.getSession(); if(s.error)throw s.error;
-    const u=s.data?.session?.user; return u?{c,p,u}:null;
-  }
-  function localMine(){const p=prop();return read(LEGACY).filter(x=>String(x?.propertyId||p)===p).map(x=>({...x,propertyId:p}));}
-  function mergeIntoLocal(cloud){
-    const p=prop(), other=read(LEGACY).filter(x=>String(x?.propertyId||'')!==p);
-    const map=new Map();
-    (Array.isArray(cloud)?cloud:[]).forEach(x=>map.set(String(x?.id||JSON.stringify(x)),{...x,propertyId:p}));
-    localMine().forEach(x=>map.set(String(x?.id||JSON.stringify(x)),x));
-    write(LEGACY,other.concat([...map.values()]));
-  }
-  async function publish(){
-    const a=await auth(); if(!a)return false;
-    const rows=localMine();
-    const q=await a.c.from(TABLE).upsert({property_id:a.p,storage_key:PROPKEY,data:rows,updated_by:a.u.id||null,updated_at:new Date().toISOString()},{onConflict:'property_id,storage_key'});
-    if(q.error)throw q.error;
-    return true;
-  }
-  async function pull(){
-    const a=await auth(); if(!a)return false;
-    const q=await a.c.from(TABLE).select('data,updated_at').eq('property_id',a.p).eq('storage_key',PROPKEY).maybeSingle();
-    if(q.error)throw q.error;
-    if(!q.data)return false;
-    mergeIntoLocal(Array.isArray(q.data.data)?q.data.data:[]);
-    try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
-    return true;
-  }
-  async function ensure(){
-    try{
-      const a=await auth(); if(!a)return;
-      const q=await a.c.from(TABLE).select('data').eq('property_id',a.p).eq('storage_key',PROPKEY).maybeSingle();
-      if(q.error)throw q.error;
-      if(!q.data){ await publish(); return; }
-      /* Exact cloud key is authoritative. Pull it before normal publish so an
-         existing shift is not lost when the page/window opens. */
-      mergeIntoLocal(Array.isArray(q.data.data)?q.data.data:[]);
-      try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
-    }catch(e){console.warn('F&B cashier shift exact cloud key sync failed:',e)}
-  }
-  window.signatureFnbCashierShiftCloudKey={publish,pull,ensure,storageKey:PROPKEY};
-  function bindOpen(){
-    const fn=window.fnbOpenCashierShift;
-    if(typeof fn!=='function'||fn.__v414)return;
-    const w=function(){
-      const r=fn.apply(this,arguments);
-      setTimeout(async()=>{try{await publish();await pull()}catch(e){console.warn('F&B cashier shift open cloud sync failed:',e)}},500);
-      return r;
-    };
-    w.__v414=true;window.fnbOpenCashierShift=w;
-  }
-  function bindClose(){
-    const fn=window.fnbCloseCashierShift;
-    if(typeof fn!=='function'||fn.__v414)return;
-    const w=function(){
-      const r=fn.apply(this,arguments);
-      setTimeout(async()=>{try{await publish();await pull()}catch(e){console.warn('F&B cashier shift close cloud sync failed:',e)}},500);
-      return r;
-    };
-    w.__v414=true;window.fnbCloseCashierShift=w;
-  }
-  function boot(){
-    bindOpen();bindClose();
-    [300,1000,2500,4500].forEach(ms=>setTimeout(()=>{bindOpen();bindClose();},ms));
-    [1200,3500].forEach(ms=>setTimeout(ensure,ms));
-    // FIX19: v415 is the canonical background shift hydrator. Keep the
-    // initial key-repair checks and v414 open/close wrappers, but remove this
-    // duplicate 30s/focus/visibility polling path.
-  }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
-})();
-</script>
+<!-- FIX62: obsolete v413 cashier sync wrapper disabled; canonical v415 handles shift sync -->
+<!-- FIX62: obsolete v414 cashier sync wrapper disabled; canonical v415 handles shift sync -->
 \n<script id="v2-1-418-night-audit-cashier-cloud-fix">
 /* v2.1.418 — Night Audit reads the property/business-date cashier closing from cloud.
    The cashier close is property/date scoped; it is not tied to the logged-in Night Auditor.
@@ -30003,171 +29732,139 @@ button[id*="H999ResetBtn"], button[id*="H999Reset"], #v288H999ResetBtn, #v287H99
 </script>
 
 <script id="v2-1-415-fnb-cashier-shift-final-flow-fix">
-/* v2.1.415 — F&B Cashier Shift final hotel flow.
-   Rules:
-   1) Daily Closing CLOSED blocks a new shift for the same property/outlet/date.
-   2) Open Shift is published to the canonical cloud key immediately.
-   3) Admin and Reception hydrate the same canonical cloud key.
-   4) Closing a shift publishes the same canonical record.
-   Login, Restaurant POS, Purchasing, Payroll and Accounting are untouched. */
+/* FIX63: one cloud-backed F&B shift writer, safe merge and verified persistence.
+   Existing local records are never deleted simply because a cloud record is absent.
+   This script does not alter KOT/BOT, invoices or printer routing. */
 (function(){
   'use strict';
   if(window.__signatureV415FnbFinalFlow)return;
   window.__signatureV415FnbFinalFlow=true;
-
   const TABLE='pms_cloud_records';
-  const SHIFT_KEY='signature_pms_fnb_cashier_shifts';
-  const LEGACY_KEY='signature_pms_fnb_cashier_shifts_v231';
-  const DAILY_KEY='signature_pms_fnb_closings';
+  const KEY='signature_pms_fnb_cashier_shifts';
+  const LEGACY='signature_pms_fnb_cashier_shifts_v231';
+  const DAILY='signature_pms_fnb_closings';
+  let busy=false;
   const prop=()=>String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'');
   const client=()=>typeof initSupabaseClient==='function'?initSupabaseClient():null;
-  const read=(k)=>{try{const a=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
-  const write=(k,a)=>{try{localStorage.setItem(k,JSON.stringify(Array.isArray(a)?a:[]));return true}catch(e){return false}};
-  const currentDate=()=>String(document.getElementById('reportDate')?.value||cashierBusinessDate()||localDateString()).slice(0,10);
-  const currentOutlet=()=>String(document.getElementById('fnbCashierOutletSelect')?.value||'');
-
-  async function auth(){
-    const c=client(),p=prop();
-    if(!c||!p)return null;
-    const s=await c.auth.getSession();
-    if(s.error)throw s.error;
-    const u=s.data?.session?.user;
-    return u?{c,p,u}:null;
+  const read=k=>{try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch(e){return[]}};
+  const write=(k,v)=>{localStorage.setItem(k,JSON.stringify(v));};
+  const mine=(rows,p)=>rows.filter(x=>String(x?.propertyId||p)===p).map(x=>({...x,propertyId:p}));
+  const identity=x=>String(x?.id||'');
+  const date=()=>String(document.getElementById('reportDate')?.value||cashierBusinessDate()||localDateString()).slice(0,10);
+  const outlet=()=>String(document.getElementById('fnbCashierOutletSelect')?.value||'');
+  function status(msg,isError){
+    let b=document.getElementById('fix63ShiftSaveStatus');
+    if(!b){const holder=document.getElementById('reportFNBCashierShift');if(!holder)return;
+      b=document.createElement('div');b.id='fix63ShiftSaveStatus';b.setAttribute('role','status');
+      b.style.cssText='margin:8px 0;padding:10px;border-radius:6px;font-size:13px;white-space:pre-wrap';
+      (holder.closest('.table-wrap')||holder.parentNode).parentNode.insertBefore(b,holder.closest('.table-wrap')||holder);
+    }
+    b.style.background=isError?'#fff1f2':'#edf7ed';b.style.color=isError?'#991b1b':'#166534';b.textContent=msg;
   }
-
-  async function cloudRows(key){
-    const a=await auth(); if(!a)return null;
-    const q=await a.c.from(TABLE).select('data').eq('property_id',a.p).eq('storage_key',key).maybeSingle();
+  async function session(p){
+    const c=client();if(!c||!p)throw Error('Property / Supabase client is unavailable.');
+    const r=await c.auth.getSession();if(r.error)throw r.error;
+    const u=r.data?.session?.user;if(!u)throw Error('Supabase session not available. Log in through the deployed PMS address.');
+    return {c,p,u};
+  }
+  async function fetchRows(s,key){
+    const q=await s.c.from(TABLE).select('data').eq('property_id',s.p).eq('storage_key',key).maybeSingle();
     if(q.error)throw q.error;
-    return q.data ? (Array.isArray(q.data.data)?q.data.data:[]) : null;
+    if(!q.data)return null;
+    if(!Array.isArray(q.data.data))throw Error('Unexpected cloud cashier-shift data format.');
+    return q.data.data;
   }
-
-  async function saveCloud(key,rows){
-    const a=await auth(); if(!a)return false;
-    const q=await a.c.from(TABLE).upsert({
-      property_id:a.p,
-      storage_key:key,
-      data:Array.isArray(rows)?rows:[],
-      updated_by:a.u.id||null,
-      updated_at:new Date().toISOString()
-    },{onConflict:'property_id,storage_key'});
-    if(q.error)throw q.error;
-    return true;
-  }
-
-  function normalize(rows){
-    const p=prop(),map=new Map();
-    (Array.isArray(rows)?rows:[]).forEach(x=>{
-      if(String(x?.propertyId||p)!==p)return;
-      const id=String(x?.id||JSON.stringify(x));
-      map.set(id,{...x,propertyId:p});
+  function merged(remote,local,p){
+    const m=new Map();
+    (remote||[]).forEach(x=>{if(identity(x))m.set(identity(x),{...x,propertyId:p})});
+    mine(local,p).forEach(x=>{if(!identity(x))return;
+      const prev=m.get(identity(x));
+      // Closed status on either side must not silently revert to Open.
+      if(prev?.status==='Closed'&&x.status==='Open')return;
+      m.set(identity(x),{...x,propertyId:p});
     });
-    return [...map.values()];
+    return [...m.values()];
   }
-
-  function localShiftRows(){return normalize(read(LEGACY_KEY));}
-
-  function rawDailyClosed(localRows,outlet,date){
-    return (Array.isArray(localRows)?localRows:[]).some(x=>
-      String(x?.propertyId||prop())===prop() &&
-      String(x?.outletId||'')===String(outlet) &&
-      String(x?.date||'').slice(0,10)===String(date) &&
-      String(x?.status||'').toLowerCase()==='closed'
-    );
+  function setLocal(rows,p){
+    const other=read(LEGACY).filter(x=>String(x?.propertyId||'')!==p);
+    write(LEGACY,other.concat(rows));
+    if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift();
   }
-
-  async function dailyClosed(outlet,date){
-    const local=read(DAILY_KEY);
-    if(rawDailyClosed(local,outlet,date))return true;
-    try{
-      const cloud=await cloudRows(DAILY_KEY);
-      if(Array.isArray(cloud)){
-        if(rawDailyClosed(cloud,outlet,date)){
-          write(DAILY_KEY,local.filter(x=>String(x?.propertyId||'')!==prop()).concat(cloud.map(x=>({...x,propertyId:prop()}))));
-          return true;
-        }
-      }
-    }catch(e){console.warn('F&B daily closing cloud check failed:',e)}
-    return false;
+  async function publish(s,rows){
+    const result=await s.c.from(TABLE).upsert({property_id:s.p,storage_key:KEY,data:rows,updated_by:s.u.id,updated_at:new Date().toISOString()},{onConflict:'property_id,storage_key'});
+    if(result.error)throw result.error;
+    const verified=await fetchRows(s,KEY);
+    if(!Array.isArray(verified))throw Error('Cloud record missing after save.');
+    const savedIds=new Map(verified.map(x=>[identity(x),x]));
+    for(const r of rows){const v=savedIds.get(identity(r));if(!v||String(v.status)!==String(r.status))throw Error('Cloud verification mismatch for shift '+identity(r));}
+    return verified;
   }
-
-  async function hydrateCanonical(){
-    try{
-      const cloud=await cloudRows(SHIFT_KEY);
-      if(!Array.isArray(cloud))return false;
-      const other=read(LEGACY_KEY).filter(x=>String(x?.propertyId||'')!==prop());
-      const mine=cloud.map(x=>({...x,propertyId:prop()}));
-      write(LEGACY_KEY,other.concat(mine));
-      try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
-      return true;
-    }catch(e){
-      console.warn('F&B canonical cashier shift hydrate failed:',e);
-      return false;
-    }
+  async function dailyIsClosed(s,d,o){
+    const local=mine(read(DAILY),s.p);
+    let remote=[];try{remote=await fetchRows(s,DAILY)||[]}catch(e){throw Error('Cannot verify Daily Closing: '+(e.message||e));}
+    return [...local,...remote].some(x=>String(x?.outletId||'')===o&&String(x?.date||'').slice(0,10)===d&&String(x?.status||'').toLowerCase()==='closed');
   }
-
-  async function publishCanonical(){
-    try{
-      const rows=localShiftRows();
-      return await saveCloud(SHIFT_KEY,rows);
-    }catch(e){
-      console.warn('F&B canonical cashier shift publish failed:',e);
-      return false;
-    }
+  async function refresh(){
+    if(busy)return;
+    try{const p=prop(),s=await session(p),remote=await fetchRows(s,KEY);
+      if(prop()!==p)return;
+      // A missing cloud row is NOT proof that local shifts should be erased.
+      const rows=merged(remote,read(LEGACY),p);setLocal(rows,p);
+    }catch(e){console.warn('FIX63 cashier shift refresh:',e.message||e)}
   }
-
   function wrapOpen(){
-    const fn=window.fnbOpenCashierShift;
-    if(typeof fn!=='function'||fn.__v415)return;
-    const w=async function(){
-      const date=currentDate(),outlet=currentOutlet();
-      if(!outlet){alert('Please select an active F&B outlet.');return;}
-
-      /* Always check the latest Daily Closing state before creating a shift. */
-      if(await dailyClosed(outlet,date)){
-        alert('Daily Closing is already closed for this outlet and business date.\n\nA new cashier shift cannot be opened.');
-        try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
-        return;
-      }
-
-      /* Pull the canonical cloud shift first so another user's open shift is seen. */
-      await hydrateCanonical();
-      const result=fn.apply(this,arguments);
-      setTimeout(async()=>{
-        try{
-          await publishCanonical();
-          await hydrateCanonical();
-        }catch(e){console.warn('F&B final open cloud sync failed:',e)}
-      },350);
-      return result;
-    };
-    w.__v415=true;
-    window.fnbOpenCashierShift=w;
+    const orig=window.fnbOpenCashierShift;
+    if(typeof orig!=='function'||orig.__fix63)return;
+    const wrapped=async function(){
+      if(busy){status('Cashier Shift save is already running.',true);return;}
+      busy=true;const p=prop();
+      try{
+        const s=await session(p),d=String(cashierBusinessDate()||localDateString()).slice(0,10),o=outlet();
+        if(!o)throw Error('Select an active restaurant outlet.');
+        if(await dailyIsClosed(s,d,o))throw Error('This outlet is already Daily Closed for '+d+'.');
+        const remote=await fetchRows(s,KEY),before=merged(remote,read(LEGACY),p);
+        if(prop()!==p)throw Error('Selected property changed. Please try again.');
+        setLocal(before,p);
+        const ids=new Set(before.map(identity));
+        // Original function applies existing permission and duplicate checks.
+        orig.apply(this,arguments);
+        const after=mine(read(LEGACY),p);
+        const created=after.filter(x=>!ids.has(identity(x))&&x.status==='Open');
+        if(!created.length)return;
+        status('Saving cashier shift to cloud…',false);
+        const verified=await publish(s,merged(remote,after,p));
+        if(prop()!==p)throw Error('Selected property changed during save.');
+        setLocal(merged(verified,after,p),p);
+        status('Cashier Shift saved and verified in Supabase cloud.',false);
+      }catch(e){console.error('FIX63 Open Shift save failed:',e);status('Cashier Shift NOT cloud-confirmed: '+(e.message||e)+'. Do not rely on this shift until resolved.',true);}
+      finally{busy=false;}
+    };wrapped.__fix63=true;window.fnbOpenCashierShift=wrapped;
   }
-
   function wrapClose(){
-    const fn=window.fnbCloseCashierShift;
-    if(typeof fn!=='function'||fn.__v415)return;
-    const w=function(){
-      const result=fn.apply(this,arguments);
-      setTimeout(async()=>{
-        try{await publishCanonical();await hydrateCanonical();}
-        catch(e){console.warn('F&B final close cloud sync failed:',e)}
-      },350);
-      return result;
-    };
-    w.__v415=true;
-    window.fnbCloseCashierShift=w;
+    const orig=window.fnbCloseCashierShift;
+    if(typeof orig!=='function'||orig.__fix63)return;
+    const wrapped=async function(){
+      if(busy){status('Cashier Shift save is already running.',true);return;}
+      busy=true;const p=prop();
+      try{
+        const s=await session(p),remote=await fetchRows(s,KEY);
+        setLocal(merged(remote,read(LEGACY),p),p);
+        const id=String(arguments[0]||'');const previous=mine(read(LEGACY),p).find(x=>identity(x)===id);
+        if(!previous||previous.status!=='Open')throw Error('No open shift found to close.');
+        orig.apply(this,arguments);
+        const after=mine(read(LEGACY),p);const changed=after.find(x=>identity(x)===id);
+        if(!changed||changed.status!=='Closed')return; // User cancelled cash count.
+        const verified=await publish(s,merged(remote,after,p));
+        if(prop()!==p)throw Error('Selected property changed during save.');
+        setLocal(merged(verified,after,p),p);
+        status('Closed Cashier Shift verified in Supabase cloud.',false);
+      }catch(e){console.error('FIX63 Close Shift save failed:',e);status('Cashier Shift close NOT cloud-confirmed: '+(e.message||e),true)}
+      finally{busy=false;}
+    };wrapped.__fix63=true;window.fnbCloseCashierShift=wrapped;
   }
-
-  function bind(){wrapOpen();wrapClose()}
-  function boot(){
-    bind();
-    [500,1500,3000,5000].forEach(ms=>setTimeout(bind,ms));
-    [1200,3500].forEach(ms=>setTimeout(hydrateCanonical,ms));
-    setInterval(()=>{if(!document.hidden)hydrateCanonical()},30000);
-    window.addEventListener('focus',hydrateCanonical);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)hydrateCanonical()});
+  function boot(){wrapOpen();wrapClose();[500,1500,3000].forEach(ms=>setTimeout(()=>{wrapOpen();wrapClose()},ms));
+    setTimeout(refresh,2000);setInterval(()=>{if(!document.hidden)refresh()},30000);
+    window.addEventListener('focus',refresh);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
