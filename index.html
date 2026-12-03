@@ -665,6 +665,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
  #pos.pos-order-active .pos-return-to-tables{width:100%;}
 }
 </style>
+<!-- FIX61: targeted F&B cashier shift time-boundary and reconciliation patch, based on deployed FIX57. -->
 </head>
 <body data-customer-build="true" data-pms-patch="v2.1.209-property-user-report-permission-fix">
 <!-- =========================================================
@@ -15429,44 +15430,81 @@ function fnbSaleRefundAmount(s){
   if(!s)return 0;
   return Math.max(0,Number(s.refundedAmount||s.refundAmount||0));
 }
+/* FIX61: normalize timestamps before comparing shift boundaries.
+   Previously DD/MM/YYYY, HH:MM:SS strings were compared lexically. */
+function fnbShiftTimestamp(value){
+  if(value===null||value===undefined||value==='')return NaN;
+  if(typeof value==='number')return value>1e12?value:value*1000;
+  const str=String(value).trim();
+  const uk=str.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if(uk){
+    const d=Number(uk[1]),m=Number(uk[2]),y=Number(uk[3]);
+    const date=new Date(y,m-1,d,Number(uk[4]||0),Number(uk[5]||0),Number(uk[6]||0));
+    return date.getFullYear()===y&&date.getMonth()===m-1&&date.getDate()===d?date.getTime():NaN;
+  }
+  const iso=Date.parse(str);
+  return Number.isFinite(iso)?iso:NaN;
+}
 function fnbShiftSales(shift){
-  if(!shift)return {orders:0,net:0,cash:0,card:0,room:0,other:0};
-  const opened=String(shift.openedAt||"");
-  const user=String(shift.cashier||"");
-  const outlet=String(shift.outletId||"");
-  const rows=(sales||[]).filter(s=>String(s.propertyId||currentPropertyId)===String(currentPropertyId)&&String(s.date||s.businessDate||"").slice(0,10)===String(shift.date||"")&&String(s.outletId||"")===outlet&&String(s.cashier||"")===user&&(!opened||String(s.dateTime||"")>=opened));
   const out={orders:0,net:0,cash:0,card:0,room:0,other:0};
+  if(!shift||String(shift.propertyId||'')!==String(currentPropertyId||''))return out;
+  /* A closed shift's reconciliation must not drift when a later sale is posted. */
+  if(String(shift.status||'').toLowerCase()==='closed' && shift.closedAt &&
+      Number.isFinite(Number(shift.netSales)) && Number.isFinite(Number(shift.cashSales))){
+    return {orders:Number(shift.orders||0),net:Number(shift.netSales||0),
+      cash:Number(shift.cashSales||0),card:Number(shift.cardSales||0),
+      room:Number(shift.roomChargeSales||0),other:Number(shift.otherSales||0)};
+  }
+  const start=fnbShiftTimestamp(shift.openedAtISO||shift.openedAt);
+  const finish=fnbShiftTimestamp(shift.closedAtISO||shift.closedAt);
+  const user=String(shift.cashier||'').trim().toLowerCase();
+  const outlet=String(shift.outletId||'');
+  const sameDate=String(shift.date||'').slice(0,10);
+  const rows=(sales||[]).filter(s=>{
+    if(String(s.propertyId||currentPropertyId)!==String(currentPropertyId))return false;
+    if(String(s.businessDate||s.date||'').slice(0,10)!==sameDate)return false;
+    if(String(s.outletId||'')!==outlet)return false;
+    if(String(s.cashier||'').trim().toLowerCase()!==user)return false;
+    const at=fnbShiftTimestamp(s.dateTimeISO||s.dateTime||s.createdAt||s.date);
+    /* An unknown timestamp must never silently become a shift collection. */
+    if(!Number.isFinite(at)||!Number.isFinite(start)||at<start)return false;
+    if(Number.isFinite(finish)&&at>finish)return false;
+    return true;
+  });
   rows.forEach(s=>{
-    // Keep the original order visible for audit purposes, but remove voided orders
-    // from financial collections. Partial refunds are deducted from the relevant method.
-    out.orders+=1;
+    out.orders++;
     if(fnbSaleIsVoided(s))return;
     const n=Math.max(0,Number(s.total||0)-fnbSaleRefundAmount(s));
     out.net+=n;
-    const m=String(s.paymentMethod||s.payment_method||"").toLowerCase();
-    if(m.includes("cash"))out.cash+=n;
-    else if(m.includes("card")||m.includes("credit")||m.includes("debit"))out.card+=n;
-    else if(m.includes("room"))out.room+=n;
+    const method=String(s.paymentMethod||s.payment_method||'').toLowerCase();
+    if(method.includes('cash'))out.cash+=n;
+    else if(method.includes('card')||method.includes('credit')||method.includes('debit'))out.card+=n;
+    else if(method.includes('room'))out.room+=n;
     else out.other+=n;
   });
-  // Also subtract separate F&B refund payments linked to POS sales.
-  (payments||[]).filter(p=>String(p.propertyId||currentPropertyId)===String(currentPropertyId)&&String(p.businessDate||p.date||"").slice(0,10)===String(shift.date||"")&&String(p.cashier||p.receivedBy||"")===user&&String(p.type||"").toLowerCase()==="refund"&&p.saleId).forEach(p=>{
-    const amt=Math.abs(Number(p.amount||0));
+  /* Refunds are applied only when attached to a sale included in this shift.
+     Do not subtract a refund twice when refundedAmount already reflects it. */
+  (payments||[]).filter(p=>String(p.propertyId||currentPropertyId)===String(currentPropertyId)&&
+    String(p.type||'').toLowerCase()==='refund'&&p.saleId).forEach(p=>{
     const original=rows.find(s=>String(s.id)===String(p.saleId));
     if(!original||fnbSaleIsVoided(original))return;
-    const m=String(p.method||original.paymentMethod||"").toLowerCase();
-    if(m.includes("cash"))out.cash=Math.max(0,out.cash-amt);
-    else if(m.includes("card")||m.includes("credit")||m.includes("debit"))out.card=Math.max(0,out.card-amt);
-    else if(m.includes("room"))out.room=Math.max(0,out.room-amt);
-    else out.other=Math.max(0,out.other-amt);
-    out.net=Math.max(0,out.net-amt);
+    const amount=Math.abs(Number(p.amount||0));
+    if(!Number.isFinite(amount)||amount<=0)return;
+    if(fnbSaleRefundAmount(original)>=amount)return;
+    const method=String(p.method||original.paymentMethod||'').toLowerCase();
+    if(method.includes('cash'))out.cash=Math.max(0,out.cash-amount);
+    else if(method.includes('card')||method.includes('credit')||method.includes('debit'))out.card=Math.max(0,out.card-amount);
+    else if(method.includes('room'))out.room=Math.max(0,out.room-amount);
+    else out.other=Math.max(0,out.other-amount);
+    out.net=Math.max(0,out.net-amount);
   });
   return out;
 }
 function fnbOpenCashierShift(){
   if(!hasActionPermission('pos.shift_openclose')){alert('Access denied. POS cashier shift permission is required.');return;}
   if(!canAccessReport("fnb_cashier_shift")){alert("Access denied. This report has not been assigned to your user account.");return;}
-  const date=String(document.getElementById("reportDate")?.value||cashierBusinessDate()||localDateString());
+  const date=String(cashierBusinessDate()||localDateString()).slice(0,10);
+  const reportDate=document.getElementById("reportDate");if(reportDate)reportDate.value=date;
   const outletId=String(document.getElementById("fnbCashierOutletSelect")?.value||"");
   const outlet=getPOSOutlets().find(o=>String(o.id)===outletId);
   if(!outlet){alert("Please select an active F&B outlet.");return;}
@@ -15477,7 +15515,7 @@ function fnbOpenCashierShift(){
   const opening=Number(document.getElementById("fnbCashierOpeningFloat")?.value||0);
   if(!Number.isFinite(opening)||opening<0){alert("Opening float must be a valid non-negative amount.");return;}
   const rows=fnbCashierShiftRows();
-  const shift={id:"FNB-CS_"+Date.now()+"_"+Math.random().toString(36).slice(2,7),propertyId:currentPropertyId,date,outletId,outletName:String(outlet.name||"Outlet"),cashier,openingFloat:opening,openedAt:localDateTime(),status:"Open"};
+  const shift={id:"FNB-CS_"+Date.now()+"_"+Math.random().toString(36).slice(2,7),propertyId:currentPropertyId,date,outletId,outletName:String(outlet.name||"Outlet"),cashier,openingFloat:opening,openedAt:localDateTime(),openedAtISO:new Date().toISOString(),status:"Open"};
   rows.push(shift);saveFnbCashierShiftRows(rows);
   logAudit("FNB_CASHIER_SHIFT_OPENED",shift.id,"F&B cashier shift opened — "+shift.outletName+" — "+cashier+" — opening float "+opening,currentPropertyId);
   fnbRefreshCashierShift();alert("F&B cashier shift opened successfully for "+shift.outletName+".");
@@ -15487,12 +15525,13 @@ function fnbCloseCashierShift(id){
   if(!canAccessReport("fnb_cashier_shift")){alert("Access denied. This report has not been assigned to your user account.");return;}
   const rows=fnbCashierShiftRows(); const shift=rows.find(x=>String(x.id)===String(id));
   if(!shift){alert("F&B cashier shift not found.");return;}
+  if(String(shift.propertyId||"")!==String(currentPropertyId||"")){alert("Selected shift belongs to a different property.");return;}
   if(shift.status!=="Open"){alert("This F&B cashier shift is already closed.");return;}
   const sum=fnbShiftSales(shift),expected=Number(shift.openingFloat||0)+Number(sum.cash||0);
   const raw=prompt("Actual cash counted for "+shift.outletName+" — "+shift.cashier+"\nExpected cash: "+reportMoney(expected)+"\n\nEnter actual cash counted:",expected.toFixed(2));
   if(raw===null)return;
   const actual=Number(raw); if(!Number.isFinite(actual)||actual<0){alert("Actual cash counted must be a valid non-negative number.");return;}
-  shift.status="Closed";shift.closedAt=localDateTime();shift.closedBy=currentUser?.username||"Cashier";shift.orders=sum.orders;shift.netSales=sum.net;shift.cashSales=sum.cash;shift.cardSales=sum.card;shift.roomChargeSales=sum.room;shift.otherSales=sum.other;shift.expectedCash=expected;shift.actualCash=actual;shift.variance=actual-expected;
+  shift.status="Closed";shift.closedAt=localDateTime();shift.closedAtISO=new Date().toISOString();shift.closedBy=currentUser?.username||"Cashier";shift.orders=sum.orders;shift.netSales=sum.net;shift.cashSales=sum.cash;shift.cardSales=sum.card;shift.roomChargeSales=sum.room;shift.otherSales=sum.other;shift.expectedCash=expected;shift.actualCash=actual;shift.variance=actual-expected;
   saveFnbCashierShiftRows(rows);
   logAudit("FNB_CASHIER_SHIFT_CLOSED",shift.id,"F&B cashier shift closed — "+shift.outletName+" — variance "+shift.variance,currentPropertyId);
   fnbRefreshCashierShift();alert("F&B cashier shift closed successfully.\nVariance: "+money(shift.variance));
@@ -15504,7 +15543,7 @@ function fnbRefreshCashierShift(){
   const date=String(document.getElementById("reportDate")?.value||cashierBusinessDate()||localDateString());
   const selected=String(select.value||"");
   const rows=fnbCashierShiftRows().filter(x=>String(x.propertyId||currentPropertyId)===String(currentPropertyId)&&String(x.date||"")===date&&(!selected||String(x.outletId||"")===selected));
-  box.innerHTML=rows.length?rows.map(shift=>{const live=fnbShiftSales(shift);const expected=shift.status==="Open"?Number(shift.openingFloat||0)+live.cash:Math.max(0,Number(shift.openingFloat||0)+live.cash);const actual=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0));const variance=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0)-expected);const action=shift.status==="Open"&&hasActionPermission('pos.shift_openclose')?`<button class="btn btn-primary btn-small" onclick="fnbCloseCashierShift('${escapeHtml(String(shift.id))}')">Close Shift</button>`:`<span class="badge badge-green">Closed</span>`;return `<tr><td><strong>${escapeHtml(shift.outletName||"")}</strong></td><td>${escapeHtml(shift.cashier||"")}</td><td>${escapeHtml(shift.status||"")}</td><td style="text-align:right">${live.orders}</td><td style="text-align:right">${reportMoney(live.net)}</td><td style="text-align:right">${reportMoney(live.cash)}</td><td style="text-align:right">${reportMoney(live.card)}</td><td style="text-align:right">${reportMoney(live.room)}</td><td style="text-align:right">${reportMoney(live.other)}</td><td style="text-align:right">${reportMoney(shift.openingFloat||0)}</td><td style="text-align:right">${reportMoney(expected)}</td><td style="text-align:right">${actual}</td><td style="text-align:right">${variance}</td><td>${action}</td></tr>`;}).join(""):`<tr><td class="empty" colspan="14">No F&amp;B cashier shift for the selected outlet/date.</td></tr>`;
+  box.innerHTML=rows.length?rows.map(shift=>{const live=fnbShiftSales(shift);const expected=shift.status==="Open"?Number(shift.openingFloat||0)+live.cash:Number(shift.expectedCash??(Number(shift.openingFloat||0)+live.cash));const actual=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0));const variance=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0)-expected);const action=shift.status==="Open"&&hasActionPermission('pos.shift_openclose')?`<button class="btn btn-primary btn-small" onclick="fnbCloseCashierShift('${escapeHtml(String(shift.id))}')">Close Shift</button>`:`<span class="badge badge-green">Closed</span>`;return `<tr><td><strong>${escapeHtml(shift.outletName||"")}</strong></td><td>${escapeHtml(shift.cashier||"")}</td><td>${escapeHtml(shift.status||"")}</td><td style="text-align:right">${live.orders}</td><td style="text-align:right">${reportMoney(live.net)}</td><td style="text-align:right">${reportMoney(live.cash)}</td><td style="text-align:right">${reportMoney(live.card)}</td><td style="text-align:right">${reportMoney(live.room)}</td><td style="text-align:right">${reportMoney(live.other)}</td><td style="text-align:right">${reportMoney(shift.openingFloat||0)}</td><td style="text-align:right">${reportMoney(expected)}</td><td style="text-align:right">${actual}</td><td style="text-align:right">${variance}</td><td>${action}</td></tr>`;}).join(""):`<tr><td class="empty" colspan="14">No F&amp;B cashier shift for the selected outlet/date.</td></tr>`;
 }
 window.fnbOpenCashierShift=fnbOpenCashierShift;window.fnbCloseCashierShift=fnbCloseCashierShift;window.fnbRefreshCashierShift=fnbRefreshCashierShift;
 setTimeout(fnbRefreshCashierShift,0);
