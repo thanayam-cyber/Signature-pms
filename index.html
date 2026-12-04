@@ -665,8 +665,6 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
  #pos.pos-order-active .pos-return-to-tables{width:100%;}
 }
 </style>
-<!-- FIX61: targeted F&B cashier shift time-boundary and reconciliation patch, based on deployed FIX57. -->
-<!-- FIX62 F&B Cashier Shift: canonical single writer, cloud-confirmed Open/Close, pending row protection. -->
 </head>
 <body data-customer-build="true" data-pms-patch="v2.1.209-property-user-report-permission-fix">
 <!-- =========================================================
@@ -1809,16 +1807,6 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div class="form-group"><label>Hotel Telephone 1 (Invoice)</label><input id="settingHotelPhone" type="tel" placeholder="e.g. +94 77 123 4567" autocomplete="tel"/><small style="font-size:11px;color:#64748b">Primary hotel contact number displayed on restaurant invoices.</small></div>
 <div class="form-group"><label>Hotel Telephone 2 (Invoice)</label><input id="settingHotelPhone2" type="tel" placeholder="e.g. +94 11 234 5678" autocomplete="tel"/><small style="font-size:11px;color:#64748b">Optional second hotel contact number.</small></div>
 <div class="form-group"><label>Hotel Email (Invoice)</label><input id="settingHotelInvoiceEmail" type="email" placeholder="e.g. reservations@hotel.com" autocomplete="email"/><small style="font-size:11px;color:#64748b">Email address printed on restaurant invoices (not a PMS login address).</small></div>
-<div class="form-group" id="signatureHotelLogoSection" style="grid-column:1/-1;border:1px solid #dbeafe;border-radius:10px;padding:14px;background:#f8fbff">
-  <label for="signatureHotelLogoFile">Hotel Logo (selected property only)</label>
-  <input type="file" id="signatureHotelLogoFile" accept="image/png,image/jpeg,image/webp" onchange="signatureHotelLogoStage(this)"/>
-  <div style="display:flex;align-items:center;gap:15px;flex-wrap:wrap;margin-top:10px">
-    <img id="signatureHotelLogoPreview" alt="Hotel logo preview" style="display:none;max-height:90px;max-width:190px;object-fit:contain;background:white;padding:6px;border:1px solid #e2e8f0;border-radius:6px"/>
-    <div><button class="btn btn-primary" type="button" onclick="signatureHotelLogoSave()">Save Hotel Logo</button> <button class="btn btn-secondary" type="button" onclick="signatureHotelLogoRemove()">Remove Logo</button></div>
-  </div>
-  <small>JPG, PNG or WebP. The image is resized before saving to the selected hotel's cloud configuration. Logo is optional and does not affect thermal KOT/BOT routing.</small>
-  <div id="signatureHotelLogoStatus" role="status" style="font-size:12px;margin-top:8px;color:#475569">No logo selected.</div>
-</div>
 <div class="form-group">
 <label>Maximum Guests</label>
 <input id="settingMaxGuests" min="1" placeholder="e.g. 9" type="number"/>
@@ -3220,7 +3208,7 @@ const ACTION_PERMISSION_GROUPS={
   ["housekeeping.room_status","Update room cleaning status"],["housekeeping.oos","Set rooms OOO/OOS"],["housekeeping.roster","Assign daily cleaning rosters"],["housekeeping.minibar","Log minibar consumption / post to folio"],["housekeeping.lost_found","Manage Lost & Found"],["maintenance.manage","Create/assign/resolve maintenance tickets"]
  ],
  "POS / Outlet":[
-  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
+  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
  ],
  "Cashiering":[
   ["cashier.shift_openclose","Open / close cashier shift and cashier day"],["cashier.reconcile","Cash count / physical cash reconciliation / variance"],["cashier.petty_cash","Petty cash expenses / payouts"]
@@ -8028,7 +8016,6 @@ function loadSettings(){
     const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value??"";};
 
     if(!settings){
-        if(typeof signatureHotelLogoRender==="function")signatureHotelLogoRender();
         set("settingProperty","");
         set("settingLocation","");
         set("settingHotelPhone","");
@@ -8051,7 +8038,6 @@ function loadSettings(){
         if(label)label.textContent="Accommodation Rate / Night";
         return;
     }
-    if(typeof signatureHotelLogoRender==="function")signatureHotelLogoRender();
     set("settingProperty",settings.property||"");
     set("settingLocation",settings.location||"");
     set("settingHotelPhone",settings.phone||getProperty(currentPropertyId)?.phone||"");
@@ -13278,7 +13264,7 @@ function signatureFNBBillMoney(amount) {
 function signatureFNBTableBill(table, method = signatureFNBPaymentMethod(table)) {
   const rate = Number(posRate());
   if (!Number.isFinite(rate) || rate <= 0) throw new Error('The property posting rate is invalid.');
-  if (!['Cash', 'Card', 'Room Charge'].includes(method)) throw new Error('Select Cash, Card or Room Charge.');
+  if (!['Cash', 'Card', 'Room Charge', 'FOC', 'Included Meal'].includes(method)) throw new Error('Invalid settlement method.');
   const cfg = signatureGetTaxConfig();
   let subtotalCents = 0;
   for (const item of table?.items || []) {
@@ -13288,10 +13274,11 @@ function signatureFNBTableBill(table, method = signatureFNBPaymentMethod(table))
     }
     subtotalCents += Math.round(price * qty * rate * 100);
   }
-  const discountCents = Math.round(Number(table?.posDiscountLKR||0)*100);
+  const freeMeal = method==='FOC'||method==='Included Meal';
+  const discountCents = freeMeal ? subtotalCents : Math.round(Number(table?.posDiscountLKR||0)*100);
   if(!Number.isSafeInteger(discountCents)||discountCents<0||discountCents>subtotalCents)throw new Error('POS discount is invalid for this table subtotal.');
   const netCents=subtotalCents-discountCents;
-  const taxApplied = method !== 'Room Charge';
+  const taxApplied = method !== 'Room Charge' && !freeMeal;
   const serviceCents = taxApplied && cfg.serviceChargeEnabled ? Math.round(netCents * cfg.serviceChargeRate / 100) : 0;
   const vatCents = taxApplied && cfg.vatEnabled ? Math.round((netCents + serviceCents) * cfg.vatRate / 100) : 0;
   const totalCents = netCents + serviceCents + vatCents;
@@ -13586,7 +13573,7 @@ function printPOSInvoiceForActiveTable(){
  const lines=t.items.map(i=>`<tr><td>${escapeHtml(i.name)} × ${Number(i.qty||0)}</td><td style="text-align:right">${signatureFNBBillMoney(Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100)}</td></tr>`).join('');
  const w=window.open('','_blank');
  if(!w){alert('Please allow pop-ups to view / print the bill.');return;}
- w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Check ${escapeHtml(t.name)}</title><style>@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font:14px/1.4 Arial,Helvetica,sans-serif;color:#111;width:72mm;max-width:72mm;margin:12px auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h2{text-align:center;font-size:19px;margin:2px 0 10px}table{width:100%;border-collapse:collapse;table-layout:fixed}td{padding:7px 2px;border-bottom:1px dashed #999;vertical-align:top}td:first-child{width:65%}td:last-child{text-align:right}.summary{margin-top:12px}.summary>div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;break-inside:avoid}.summary>div>*:last-child{text-align:right}.total{font-size:21px;font-weight:900;text-align:right;margin-top:13px;border-top:2px solid #111;padding-top:7px}.note{font-size:13px;color:#333;line-height:1.4}.np{margin-top:12px;font-size:12px}.np button{font-size:15px;padding:8px}.np p{margin:7px 0}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important}.np{display:none!important}tr,.summary>div,.total{break-inside:avoid}}</style></head><body>${signatureHotelLogoHTML("max-width:42mm;max-height:20mm;margin:0 auto 6px;")}<h2>${escapeHtml(outlet?.name||'Restaurant')}<br>ORDER CHECK</h2>${String(getProperty(currentPropertyId)?.phone||settings?.phone||'').trim()?`<p style="text-align:center;font-size:12px">Tel: ${escapeHtml(String(getProperty(currentPropertyId)?.phone||settings?.phone||''))}</p>`:''}<p>${escapeHtml(t.name)} · ${Number(t.pax||2)} Pax<br>${escapeHtml(t.guestName||'Walk-In')}<br>${escapeHtml(localDateTime())}<br>Payment: ${escapeHtml(bill.method)}</p><table>${lines}</table><div class="summary">${signatureFNBBillRows(bill)}</div><div class="total">Total: ${signatureFNBBillMoney(bill.total)}</div>${signatureFNBBillNote(bill)?'<p class="note">'+escapeHtml(signatureFNBBillNote(bill))+'</p>':''}<div class="np"><button type="button" onclick="window.print()">Browser Print / Save PDF</button><p>For 80mm receipts choose 80mm paper, 100% scale, no margins, and turn off headers/footers. For direct printing use Print Check (BOT).</p></div></body></html>`);
+ w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Check ${escapeHtml(t.name)}</title><style>@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font:14px/1.4 Arial,Helvetica,sans-serif;color:#111;width:72mm;max-width:72mm;margin:12px auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h2{text-align:center;font-size:19px;margin:2px 0 10px}table{width:100%;border-collapse:collapse;table-layout:fixed}td{padding:7px 2px;border-bottom:1px dashed #999;vertical-align:top}td:first-child{width:65%}td:last-child{text-align:right}.summary{margin-top:12px}.summary>div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;break-inside:avoid}.summary>div>*:last-child{text-align:right}.total{font-size:21px;font-weight:900;text-align:right;margin-top:13px;border-top:2px solid #111;padding-top:7px}.note{font-size:13px;color:#333;line-height:1.4}.np{margin-top:12px;font-size:12px}.np button{font-size:15px;padding:8px}.np p{margin:7px 0}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important}.np{display:none!important}tr,.summary>div,.total{break-inside:avoid}}</style></head><body><h2>${escapeHtml(outlet?.name||'Restaurant')}<br>ORDER CHECK</h2>${String(getProperty(currentPropertyId)?.phone||settings?.phone||'').trim()?`<p style="text-align:center;font-size:12px">Tel: ${escapeHtml(String(getProperty(currentPropertyId)?.phone||settings?.phone||''))}</p>`:''}<p>${escapeHtml(t.name)} · ${Number(t.pax||2)} Pax<br>${escapeHtml(t.guestName||'Walk-In')}<br>${escapeHtml(localDateTime())}<br>Payment: ${escapeHtml(bill.method)}</p><table>${lines}</table><div class="summary">${signatureFNBBillRows(bill)}</div><div class="total">Total: ${signatureFNBBillMoney(bill.total)}</div>${signatureFNBBillNote(bill)?'<p class="note">'+escapeHtml(signatureFNBBillNote(bill))+'</p>':''}<div class="np"><button type="button" onclick="window.print()">Browser Print / Save PDF</button><p>For 80mm receipts choose 80mm paper, 100% scale, no margins, and turn off headers/footers. For direct printing use Print Check (BOT).</p></div></body></html>`);
  w.document.close();
 }
 let signatureFNBPendingTableId="";
@@ -13977,13 +13964,15 @@ function signatureFNBChoosePaymentOnClose(table){
       try{priorFocus?.focus?.();}catch(_){}
       resolve(value);
     };
-    const allowed=method=>method==='Cash' ? hasActionPermission('pos.cash') : method==='Card' ? hasActionPermission('pos.card') : hasActionPermission('pos.room_charge')&&hasActionPermission('pos.room_post')&&table.customerType==='In-House'&&!!table.guestId;
-    ['Cash','Card','Room Charge'].forEach(method=>{
+    const allowed=method=>method==='FOC' ? signatureFNBFreeApprover() : method==='Included Meal' ? table.customerType==='In-House'&&!!table.guestId : method==='Cash' ? hasActionPermission('pos.cash') : method==='Card' ? hasActionPermission('pos.card') : hasActionPermission('pos.room_charge')&&hasActionPermission('pos.room_post')&&table.customerType==='In-House'&&!!table.guestId;
+    ['Cash','Card','Room Charge','FOC','Included Meal'].forEach(method=>{
       const btn=document.createElement('button');btn.type='button';btn.className='btn';
       btn.style.cssText='width:100%;padding:15px;text-align:left;border:1px solid #cbd5e1;background:#f8fafc;color:#17251d;border-radius:9px;font-size:16px';
       let amount='';try{amount=' — '+signatureFNBBillMoney(signatureFNBTableBill(table,method).total);}catch(_){}
       btn.textContent=method+amount;
       btn.disabled=!allowed(method);
+      if(method==='Included Meal')btn.title='BB / HB / FB / AI package entitlement — full qualifying meal only; no extras';
+      if(method==='FOC')btn.title='Requires Approve FOC permission in User Rights';
       if(btn.disabled){btn.style.opacity='.4';btn.title=method==='Room Charge'?'Requires an in-house guest and Room Charge permission':'Payment permission is not assigned';}
       btn.onclick=()=>finish(method);choices.append(btn);
     });
@@ -13995,6 +13984,52 @@ function signatureFNBChoosePaymentOnClose(table){
   });
 }
 
+/* FIX61 TEST: Free-of-charge and package meal settlement.
+   No payment record, no folio posting. Restricted to full-bill packages.
+   Per-property rules and multi-terminal atomic entitlement claiming require backend review. */
+function signatureFNBFreeApprover(){
+  // FIX64: An assigned POS permission, not a Manager role, controls FOC approval.
+  // Admin retains existing admin override. Every other role needs this explicit right.
+  return !!currentUser && hasActionPermission('pos.settlement') && hasActionPermission('pos.foc_approve');
+}
+function signatureFNBMealPlan(r){
+  return String(r?.mealPlan||r?.mealPlanCode||r?.boardBasis||'').trim().toUpperCase();
+}
+function signatureFNBBizDate(){return typeof cashierBusinessDate==='function'?cashierBusinessDate():localDateString();}
+function signatureFNBFreeDetails(method,guest,table,propertyId){
+  if(method==='FOC'){
+    if(!signatureFNBFreeApprover())throw Error('Access denied. Approve FOC and POS Settlement rights must be assigned in User Rights.');
+    const options=['BB Included','HB Included','GM Complimentary','Service Recovery','Driver Meal'];
+    const selected=prompt('FOC Reason (enter number):\n1. BB Included\n2. HB Included\n3. GM Complimentary\n4. Service Recovery\n5. Driver Meal\n\nConfirm the meal entitlement manually with reception when using another hotel PMS.','1');
+    if(selected===null)return null;
+    const index=Number(String(selected).trim())-1;
+    if(!Number.isInteger(index)||index<0||index>=options.length)throw Error('Select FOC reason 1, 2, 3, 4, or 5.');
+    const reference=prompt('Enter reference (required). BB/HB: Room No + meal; Driver Meal: driver name / vehicle / voucher:','');
+    if(reference===null)return null;
+    if(String(reference).trim().length<4)throw Error('Enter FOC reference (at least 4 characters).');
+    const reason=options[index]+' — '+String(reference).trim();
+    if(index<2&&!confirm('Manual verification required: Guest meal entitlement and duplicate servings are NOT checked against the external Rooms PMS.\n\nHas reception confirmed the '+options[index]+' allowance for this room, date and meal?'))return null;
+    return {type:'FOC',reason,reasonCategory:options[index],approvalReference:String(reference).trim(),approvedBy:currentUser?.username||'',internalValueLKR:0};
+  }
+  if(method!=='Included Meal')return null;
+  if(!guest || guest.status!=='Checked-In')throw Error('Included Meal requires a checked-in guest linked to this property.');
+  const plan=signatureFNBMealPlan(guest);
+  if(!['BB','HB','FB','AI'].includes(plan))throw Error('Reservation has no qualifying BB/HB/FB/AI meal plan. Check the booking.');
+  const meal=prompt('Which meal? Enter BREAKFAST, LUNCH or DINNER. HB supports BREAKFAST + DINNER by default.','BREAKFAST');
+  if(meal===null)return null;
+  const slot=String(meal).trim().toUpperCase();
+  const allowed=plan==='BB'?['BREAKFAST']:plan==='HB'?['BREAKFAST','DINNER']:['BREAKFAST','LUNCH','DINNER'];
+  if(!allowed.includes(slot))throw Error(plan+' does not include '+slot+' under this default policy.');
+  const n=Number(table?.pax||0), entitled=Number(guest.adults||0)+Number(guest.children||0);
+  if(!Number.isInteger(n)||n<1)throw Error('Set table PAX before claiming package meals.');
+  if(!Number.isFinite(entitled)||entitled<1||n>entitled)throw Error('Table PAX is greater than the reservation entitlement. Verify the guest count.');
+  const date=signatureFNBBizDate();
+  const already=sales.some(x=>String(x.propertyId)===String(propertyId)&&String(x.guestReservationId||x.reservationId)===String(guest.id)&&String(x.businessDate)===String(date)&&String(x.mealSlot||'')===slot&&x.paymentMethod==='Included Meal');
+  if(already)throw Error('This reservation already has a '+slot+' included-meal settlement for '+date+'. Manager review required.');
+  const verified=confirm('Package '+plan+' • '+slot+' • '+n+' PAX\n\nConfirm ALL ordered items are included in this package?\nExtras / alcohol / additional guests MUST be billed separately.\n\nDo not proceed if package menu allowances have not been verified.');
+  if(!verified)return null;
+  return {type:'Included Meal',mealPlan:plan,mealSlot:slot,mealPax:n,entitlementDate:date,approvedBy:currentUser?.username||'',reason:'Package meal entitlement'};
+}
 async function settleFNBTable(){
  const propertyId=String(currentPropertyId||''), tableId=String(activeFNBTableId||''), flightKey=propertyId+':'+tableId;
  if(signatureFNBSettlementFlights.has(flightKey))return;
@@ -14020,13 +14055,21 @@ async function settleFNBTable(){
  if(!hasActionPermission('pos.settlement')){alert('Access denied. POS settlement permission is required.');return;}
  if(method==='Cash'&&!hasActionPermission('pos.cash')){alert('Access denied. Take Cash Payment has not been assigned to your user account.');return;}
  if(method==='Card'&&!hasActionPermission('pos.card')){alert('Access denied. Take Card Payment has not been assigned to your user account.');return;}
+ if(method==='FOC'&&!signatureFNBFreeApprover()){alert('Access denied. Approve FOC permission is required for this property.');return;}
  if(method==='Room Charge'&&(!hasActionPermission('pos.room_charge')||!hasActionPermission('pos.room_post'))){alert('Access denied. Room Charge has not been assigned to your user account.');return;}
  const guest=order.customerType==='In-House'&&order.guestId?reservations.find(r=>String(r.id)===String(order.guestId)&&String(r.propertyId||propertyId)===propertyId):null;
  if(method==='Room Charge'&&(order.customerType!=='In-House'||!guest||guest.status!=='Checked-In')){alert('Room Charge requires a checked-in guest at this property. Select the current guest / room first.');return;}
  const outlet=getCurrentPOSOutlet();if(!outlet)return;
+ let freeDetails=null;
+ if(method==='FOC'||method==='Included Meal'){
+   try{freeDetails=signatureFNBFreeDetails(method,guest,order,propertyId);if(!freeDetails)return;}
+   catch(e){alert(e.message);return;}
+ }
  let bill;try{bill=signatureFNBTableBill(order,method);}catch(e){alert(e.message);return;}
+ if(freeDetails)freeDetails.internalValueLKR=bill.subtotal;
+
  const digitalCloseNotice=hasUnrecordedItems&&noKitchenPrinter?'\n\nDIGITAL ORDER: '+(signaturePrintRouteConfig().profile==='digital'?'No printer is configured.':'KOT/BOT printers are disabled.')+'\nRemaining items will be saved as NOT PRINTED in the order history.\nKitchen/bar notification by screenshot or WhatsApp is a separate manual step; PMS cannot confirm it was delivered.':'';
- const summary='Pay & Close Table — '+(order.name||tableId)+'\n\nPayment: '+method+'\nSubtotal: '+signatureFNBBillMoney(bill.subtotal)+'\nDiscount: '+signatureFNBBillMoney(bill.discount)+'\nService Charge: '+signatureFNBBillMoney(bill.serviceCharge)+'\nVAT: '+signatureFNBBillMoney(bill.tax)+'\nTOTAL: '+signatureFNBBillMoney(bill.total)+(method==='Room Charge'?'\n\nGuest: '+guest.guestName+'\n'+signatureFNBBillNote(bill):'')+digitalCloseNotice+'\n\nConfirm this settlement?';
+ const summary='Pay & Close Table — '+(order.name||tableId)+'\n\nPayment: '+method+'\nSubtotal: '+signatureFNBBillMoney(bill.subtotal)+'\nDiscount: '+signatureFNBBillMoney(bill.discount)+'\nService Charge: '+signatureFNBBillMoney(bill.serviceCharge)+'\nVAT: '+signatureFNBBillMoney(bill.tax)+'\nTOTAL: '+signatureFNBBillMoney(bill.total)+(freeDetails?'\nFree settlement: '+(freeDetails.mealPlan||'FOC')+' '+(freeDetails.mealSlot||'')+'\nReference: '+freeDetails.reason+'\nMenu value: '+signatureFNBBillMoney(freeDetails.internalValueLKR):'')+(method==='Room Charge'?'\n\nGuest: '+guest.guestName+'\n'+signatureFNBBillNote(bill):'')+digitalCloseNotice+'\n\nConfirm this settlement?';
  if(!confirm(summary))return;
  // FIX45: Commit unrecorded quantities to the closing order snapshot only after
  // the cashier confirms the bill. No physical delivery or WhatsApp claim is made.
@@ -14055,6 +14098,7 @@ async function settleFNBTable(){
      items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name})),
      subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
      currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
+   if(freeDetails){Object.assign(sale,{internalTransaction:true,internalTransactionType:method,internalValue:bill.subtotal,internalValueLKR:bill.subtotal,revenueAmount:0,mealPlan:freeDetails.mealPlan||null,mealSlot:freeDetails.mealSlot||null,mealPax:freeDetails.mealPax||null,entitlementDate:freeDetails.entitlementDate||null,internalReason:freeDetails.reason,internalReasonCategory:freeDetails.reasonCategory||null,approvalReference:freeDetails.approvalReference||null,approvedBy:freeDetails.approvedBy,approvalMode:method==='FOC'?'Assigned POS FOC Permission':null});}
    sales.push(sale);
    if(method==='Room Charge'){
      let folio=getFolio(guest.id);
@@ -14062,7 +14106,7 @@ async function settleFNBTable(){
      folio.restaurant=Number(folio.restaurant||0)+bill.subtotal-bill.discount;
      if(typeof window.recalculateFolioTaxesAndService==='function')window.recalculateFolioTaxesAndService(guest.id);
      folio.total=getFolioTotal(guest.id);
-   }else{
+   }else if(method!=='FOC'&&method!=='Included Meal'){
      payments.push({id:'p_'+saleId.slice(5),reservationId:null,guestReservationId:guest?.id||null,propertyId,date:localDateTime(),reference:invoiceNo,invoiceNo,saleId,businessDate:bizDate,type:'Restaurant',method,amount:bill.total,settlementAmountLKR:bill.total,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,status:'Received',receivedBy:currentUser?.username||'Restaurant',notes:'Table settlement — '+order.name});
    }
    const closedTable={...order,items:[],status:'Available',printSessionId:'',closedPrintSessionId:order.printSessionId||'',kotNo:0,botNo:0,customerType:'Walk-In',guestId:'',guestName:'',paymentMethod:'Cash',posDiscountLKR:0,posDiscountReason:'',posDiscountBy:'',propertyId,lastSaleId:saleId,lastInvoiceNo:invoiceNo};
@@ -14752,81 +14796,7 @@ window.adminCloseCashierFloat=function(shiftId){
   alert('Cashier float closed for '+shift.cashier+'. Expected: '+accMoney(expected)+', actual: '+accMoney(actual)+', variance: '+accMoney(variance)+(remaining.length?'\nOther cashier shifts remain open; business day remains open.':'\nAll cashier shifts are closed; cashier day is now closed.'));
 };
 
-/* FIX65: property-scoped printable hotel logo; no KOT/BOT code changes. */
-let signatureHotelLogoPending=null;
-let signatureHotelLogoPendingProperty='';
-function signatureHotelLogoSafeData(value){
-  const str=String(value||'');
-  return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(str)&&str.length<=180000?str:'';
-}
-function signatureHotelLogoHTML(style){
-  const logo=signatureHotelLogoSafeData(settings?.hotelLogoData);
-  if(!logo)return '';
-  return '<img src="'+logo+'" alt="Hotel logo" style="display:block;object-fit:contain;'+(style||'max-width:155px;max-height:70px;margin:0 auto 8px;')+'" />';
-}
-function signatureHotelLogoRender(){
-  const el=document.getElementById('signatureHotelLogoPreview');
-  const status=document.getElementById('signatureHotelLogoStatus');
-  const property=String(currentPropertyId||'');
-  if(signatureHotelLogoPendingProperty!==property){signatureHotelLogoPending=null;signatureHotelLogoPendingProperty=property;}
-  const data=signatureHotelLogoPending||signatureHotelLogoSafeData(settings?.hotelLogoData);
-  if(el){el.style.display=data?'block':'none';if(data)el.src=data;else el.removeAttribute('src');}
-  if(status)status.textContent=signatureHotelLogoPending?'Preview only. Click Save Hotel Logo to synchronize.':data?'Saved logo for this hotel.':'No hotel logo saved for this property.';
-}
-async function signatureHotelLogoStage(input){
-  if(!hasActionPermission('settings.property')){alert('Property Settings permission required.');return;}
-  if(!settings||!currentPropertyId){alert('Select a hotel first.');return;}
-  const file=input?.files?.[0];if(!file)return;
-  if(!['image/jpeg','image/png','image/webp'].includes(file.type)){alert('Choose a JPG, PNG or WebP image.');input.value='';return;}
-  if(file.size>5*1024*1024){alert('Please choose an image smaller than 5 MB.');input.value='';return;}
-  const chosenProperty=String(currentPropertyId);
-  try{
-    const url=URL.createObjectURL(file);
-    const image=new Image();
-    try{
-      await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Image cannot be read.'));image.src=url;});
-      if(image.width<1||image.height<1)throw new Error('Invalid image dimensions.');
-      const ratio=Math.min(1,480/image.width,220/image.height);
-      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*ratio));canvas.height=Math.max(1,Math.round(image.height*ratio));
-      const context=canvas.getContext('2d');if(!context)throw new Error('Image conversion unavailable.');
-      context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);
-      context.drawImage(image,0,0,canvas.width,canvas.height);
-      const data=canvas.toDataURL('image/jpeg',0.78);
-      if(!signatureHotelLogoSafeData(data))throw new Error('Logo image is too large after resizing. Use a simpler image.');
-      if(String(currentPropertyId)!==chosenProperty)throw new Error('Hotel selection changed. Please reselect the image.');
-      signatureHotelLogoPending=data;signatureHotelLogoPendingProperty=chosenProperty;signatureHotelLogoRender();
-    } finally{URL.revokeObjectURL(url);}
-  }catch(e){alert('Cannot load hotel logo: '+(e?.message||e));}finally{input.value='';}
-}
-async function signatureHotelLogoPersist(value){
-  if(!hasActionPermission('settings.property')){alert('Property Settings permission required.');return;}
-  if(!settings||!currentPropertyId){alert('Select a hotel first.');return;}
-  const propertyId=String(currentPropertyId), target=settings, previous=settings.hotelLogoData||'';
-  const status=document.getElementById('signatureHotelLogoStatus');
-  if(status)status.textContent='Saving logo to the selected hotel cloud configuration...';
-  target.hotelLogoData=value;
-  try{
-    if(typeof window.__signatureSavePropertyConfigToCloud!=='function')throw new Error('Cloud configuration save is unavailable.');
-    const saved=await window.__signatureSavePropertyConfigToCloud();
-    if(saved!==true)throw new Error('Cloud save did not confirm success.');
-    if(String(currentPropertyId)!==propertyId)throw new Error('Hotel changed while saving. Please verify the selected hotel.');
-    // Cloud save success before local persistence, so other hotels cannot inherit it.
-    saveData();signatureHotelLogoPending=null;signatureHotelLogoPendingProperty=propertyId;signatureHotelLogoRender();
-    if(status)status.textContent='Hotel logo saved and cloud synchronization confirmed.';
-  }catch(error){target.hotelLogoData=previous;signatureHotelLogoRender();
-    if(status)status.textContent='Hotel logo was NOT saved: '+(error?.message||error);
-    alert('Hotel logo cloud save failed. Previous logo retained.\n\n'+(error?.message||error));
-  }
-}
-function signatureHotelLogoSave(){
-  if(!signatureHotelLogoPending||signatureHotelLogoPendingProperty!==String(currentPropertyId)){alert('First choose a hotel logo image.');return;}
-  return signatureHotelLogoPersist(signatureHotelLogoPending);
-}
-function signatureHotelLogoRemove(){
-  if(!confirm('Remove the logo for the selected hotel only?'))return;
-  return signatureHotelLogoPersist('');
-}
-function printCashierSummary(){if(!hasActionPermission("pos.shift_summary")&&!hasActionPermission("cashier.shift_reports")){alert("Access denied. Shift-end summary permission is required.");return;}const d=cashierBusinessDate(),list=getTodayCashierPayments(),sum=cashierPaymentSummaryLKR(list),w=window.open('','_blank');if(!w)return;const cl=cashierClosingForBusinessDate(),sh=currentCashierShift()||cl;const expected=Number(sh?.openingFloat||0)+sum.cash-sum.cashRefunds;const hotelName=escapeHtml(String(settings?.property||settings?.propertyName||getProperty(currentPropertyId)?.name||"Hotel"));w.document.write(`<html><head><title>${hotelName} - Cashier Report ${d}</title><style>body{font-family:Arial;padding:30px}.line{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #ddd}</style></head><body>${signatureHotelLogoHTML("max-width:170px;max-height:80px;margin:0 0 8px;")}<h2>${hotelName} — Daily Cashier Report</h2><div>Business Date: ${d}</div><div>Cashier: ${currentUser?.username||''}</div><div class='line'><span>Opening Float</span><strong>${accMoney(sh?.openingFloat||0)}</strong></div><div class='line'><span>Gross Received</span><strong>${accMoney(sum.gross)}</strong></div><div class='line'><span>Cash Received</span><strong>${accMoney(sum.cash)}</strong></div><div class='line'><span>Card</span><strong>${accMoney(sum.card)}</strong></div><div class='line'><span>Bank / Online</span><strong>${accMoney(sum.bank)}</strong></div><div class='line'><span>Refunds</span><strong>${accMoney(sum.refunds)}</strong></div><div class='line'><span>Net Collections</span><strong>${accMoney(sum.net)}</strong></div><div class='line'><span>Expected Cash</span><strong>${accMoney(cl?.expectedCash??expected)}</strong></div><div class='line'><span>Actual Cash</span><strong>${accMoney(cl?.actualCash??Number(document.getElementById('csActualCash')?.value||0))}</strong></div><div class='line'><span>Variance</span><strong>${accMoney(cl?.variance??(Number(document.getElementById('csActualCash')?.value||0)-expected))}</strong></div></body></html>`);w.document.close();w.focus();w.print();}
+function printCashierSummary(){if(!hasActionPermission("pos.shift_summary")&&!hasActionPermission("cashier.shift_reports")){alert("Access denied. Shift-end summary permission is required.");return;}const d=cashierBusinessDate(),list=getTodayCashierPayments(),sum=cashierPaymentSummaryLKR(list),w=window.open('','_blank');if(!w)return;const cl=cashierClosingForBusinessDate(),sh=currentCashierShift()||cl;const expected=Number(sh?.openingFloat||0)+sum.cash-sum.cashRefunds;w.document.write(`<html><head><title>Cashier Report ${d}</title><style>body{font-family:Arial;padding:30px}.line{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #ddd}</style></head><body><h2>Signature PMS — Daily Cashier Report</h2><div>Business Date: ${d}</div><div>Cashier: ${currentUser?.username||''}</div><div class='line'><span>Opening Float</span><strong>${accMoney(sh?.openingFloat||0)}</strong></div><div class='line'><span>Gross Received</span><strong>${accMoney(sum.gross)}</strong></div><div class='line'><span>Cash Received</span><strong>${accMoney(sum.cash)}</strong></div><div class='line'><span>Card</span><strong>${accMoney(sum.card)}</strong></div><div class='line'><span>Bank / Online</span><strong>${accMoney(sum.bank)}</strong></div><div class='line'><span>Refunds</span><strong>${accMoney(sum.refunds)}</strong></div><div class='line'><span>Net Collections</span><strong>${accMoney(sum.net)}</strong></div><div class='line'><span>Expected Cash</span><strong>${accMoney(cl?.expectedCash??expected)}</strong></div><div class='line'><span>Actual Cash</span><strong>${accMoney(cl?.actualCash??Number(document.getElementById('csActualCash')?.value||0))}</strong></div><div class='line'><span>Variance</span><strong>${accMoney(cl?.variance??(Number(document.getElementById('csActualCash')?.value||0)-expected))}</strong></div></body></html>`);w.document.close();w.focus();w.print();}
 
 
 /* =========================================================
@@ -15517,81 +15487,44 @@ function fnbSaleRefundAmount(s){
   if(!s)return 0;
   return Math.max(0,Number(s.refundedAmount||s.refundAmount||0));
 }
-/* FIX61: normalize timestamps before comparing shift boundaries.
-   Previously DD/MM/YYYY, HH:MM:SS strings were compared lexically. */
-function fnbShiftTimestamp(value){
-  if(value===null||value===undefined||value==='')return NaN;
-  if(typeof value==='number')return value>1e12?value:value*1000;
-  const str=String(value).trim();
-  const uk=str.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-  if(uk){
-    const d=Number(uk[1]),m=Number(uk[2]),y=Number(uk[3]);
-    const date=new Date(y,m-1,d,Number(uk[4]||0),Number(uk[5]||0),Number(uk[6]||0));
-    return date.getFullYear()===y&&date.getMonth()===m-1&&date.getDate()===d?date.getTime():NaN;
-  }
-  const iso=Date.parse(str);
-  return Number.isFinite(iso)?iso:NaN;
-}
 function fnbShiftSales(shift){
+  if(!shift)return {orders:0,net:0,cash:0,card:0,room:0,other:0};
+  const opened=String(shift.openedAt||"");
+  const user=String(shift.cashier||"");
+  const outlet=String(shift.outletId||"");
+  const rows=(sales||[]).filter(s=>String(s.propertyId||currentPropertyId)===String(currentPropertyId)&&String(s.date||s.businessDate||"").slice(0,10)===String(shift.date||"")&&String(s.outletId||"")===outlet&&String(s.cashier||"")===user&&(!opened||String(s.dateTime||"")>=opened));
   const out={orders:0,net:0,cash:0,card:0,room:0,other:0};
-  if(!shift||String(shift.propertyId||'')!==String(currentPropertyId||''))return out;
-  /* A closed shift's reconciliation must not drift when a later sale is posted. */
-  if(String(shift.status||'').toLowerCase()==='closed' && shift.closedAt &&
-      Number.isFinite(Number(shift.netSales)) && Number.isFinite(Number(shift.cashSales))){
-    return {orders:Number(shift.orders||0),net:Number(shift.netSales||0),
-      cash:Number(shift.cashSales||0),card:Number(shift.cardSales||0),
-      room:Number(shift.roomChargeSales||0),other:Number(shift.otherSales||0)};
-  }
-  const start=fnbShiftTimestamp(shift.openedAtISO||shift.openedAt);
-  const finish=fnbShiftTimestamp(shift.closedAtISO||shift.closedAt);
-  const user=String(shift.cashier||'').trim().toLowerCase();
-  const outlet=String(shift.outletId||'');
-  const sameDate=String(shift.date||'').slice(0,10);
-  const rows=(sales||[]).filter(s=>{
-    if(String(s.propertyId||currentPropertyId)!==String(currentPropertyId))return false;
-    if(String(s.businessDate||s.date||'').slice(0,10)!==sameDate)return false;
-    if(String(s.outletId||'')!==outlet)return false;
-    if(String(s.cashier||'').trim().toLowerCase()!==user)return false;
-    const at=fnbShiftTimestamp(s.dateTimeISO||s.dateTime||s.createdAt||s.date);
-    /* An unknown timestamp must never silently become a shift collection. */
-    if(!Number.isFinite(at)||!Number.isFinite(start)||at<start)return false;
-    if(Number.isFinite(finish)&&at>finish)return false;
-    return true;
-  });
   rows.forEach(s=>{
-    out.orders++;
+    // Keep the original order visible for audit purposes, but remove voided orders
+    // from financial collections. Partial refunds are deducted from the relevant method.
+    out.orders+=1;
     if(fnbSaleIsVoided(s))return;
     const n=Math.max(0,Number(s.total||0)-fnbSaleRefundAmount(s));
     out.net+=n;
-    const method=String(s.paymentMethod||s.payment_method||'').toLowerCase();
-    if(method.includes('cash'))out.cash+=n;
-    else if(method.includes('card')||method.includes('credit')||method.includes('debit'))out.card+=n;
-    else if(method.includes('room'))out.room+=n;
+    const m=String(s.paymentMethod||s.payment_method||"").toLowerCase();
+    if(m.includes("cash"))out.cash+=n;
+    else if(m.includes("card")||m.includes("credit")||m.includes("debit"))out.card+=n;
+    else if(m.includes("room"))out.room+=n;
     else out.other+=n;
   });
-  /* Refunds are applied only when attached to a sale included in this shift.
-     Do not subtract a refund twice when refundedAmount already reflects it. */
-  (payments||[]).filter(p=>String(p.propertyId||currentPropertyId)===String(currentPropertyId)&&
-    String(p.type||'').toLowerCase()==='refund'&&p.saleId).forEach(p=>{
+  // Also subtract separate F&B refund payments linked to POS sales.
+  (payments||[]).filter(p=>String(p.propertyId||currentPropertyId)===String(currentPropertyId)&&String(p.businessDate||p.date||"").slice(0,10)===String(shift.date||"")&&String(p.cashier||p.receivedBy||"")===user&&String(p.type||"").toLowerCase()==="refund"&&p.saleId).forEach(p=>{
+    const amt=Math.abs(Number(p.amount||0));
     const original=rows.find(s=>String(s.id)===String(p.saleId));
     if(!original||fnbSaleIsVoided(original))return;
-    const amount=Math.abs(Number(p.amount||0));
-    if(!Number.isFinite(amount)||amount<=0)return;
-    if(fnbSaleRefundAmount(original)>=amount)return;
-    const method=String(p.method||original.paymentMethod||'').toLowerCase();
-    if(method.includes('cash'))out.cash=Math.max(0,out.cash-amount);
-    else if(method.includes('card')||method.includes('credit')||method.includes('debit'))out.card=Math.max(0,out.card-amount);
-    else if(method.includes('room'))out.room=Math.max(0,out.room-amount);
-    else out.other=Math.max(0,out.other-amount);
-    out.net=Math.max(0,out.net-amount);
+    const m=String(p.method||original.paymentMethod||"").toLowerCase();
+    if(m.includes("cash"))out.cash=Math.max(0,out.cash-amt);
+    else if(m.includes("card")||m.includes("credit")||m.includes("debit"))out.card=Math.max(0,out.card-amt);
+    else if(m.includes("room"))out.room=Math.max(0,out.room-amt);
+    else out.other=Math.max(0,out.other-amt);
+    out.net=Math.max(0,out.net-amt);
   });
   return out;
 }
 function fnbOpenCashierShift(){
   if(!hasActionPermission('pos.shift_openclose')){alert('Access denied. POS cashier shift permission is required.');return;}
   if(!canAccessReport("fnb_cashier_shift")){alert("Access denied. This report has not been assigned to your user account.");return;}
-  const date=String(cashierBusinessDate()||localDateString()).slice(0,10);
-  const reportDate=document.getElementById("reportDate");if(reportDate)reportDate.value=date;
+  const date=String(document.getElementById("reportDate")?.value||cashierBusinessDate()||localDateString());
   const outletId=String(document.getElementById("fnbCashierOutletSelect")?.value||"");
   const outlet=getPOSOutlets().find(o=>String(o.id)===outletId);
   if(!outlet){alert("Please select an active F&B outlet.");return;}
@@ -15602,23 +15535,22 @@ function fnbOpenCashierShift(){
   const opening=Number(document.getElementById("fnbCashierOpeningFloat")?.value||0);
   if(!Number.isFinite(opening)||opening<0){alert("Opening float must be a valid non-negative amount.");return;}
   const rows=fnbCashierShiftRows();
-  const shift={id:"FNB-CS_"+Date.now()+"_"+Math.random().toString(36).slice(2,7),propertyId:currentPropertyId,date,outletId,outletName:String(outlet.name||"Outlet"),cashier,openingFloat:opening,openedAt:localDateTime(),openedAtISO:new Date().toISOString(),status:"Open"};
+  const shift={id:"FNB-CS_"+Date.now()+"_"+Math.random().toString(36).slice(2,7),propertyId:currentPropertyId,date,outletId,outletName:String(outlet.name||"Outlet"),cashier,openingFloat:opening,openedAt:localDateTime(),status:"Open"};
   rows.push(shift);saveFnbCashierShiftRows(rows);
   logAudit("FNB_CASHIER_SHIFT_OPENED",shift.id,"F&B cashier shift opened — "+shift.outletName+" — "+cashier+" — opening float "+opening,currentPropertyId);
-  fnbRefreshCashierShift();
+  fnbRefreshCashierShift();alert("F&B cashier shift opened successfully for "+shift.outletName+".");
 }
 function fnbCloseCashierShift(id){
   if(!hasActionPermission('pos.shift_openclose')){alert('Access denied. POS cashier shift permission is required.');return;}
   if(!canAccessReport("fnb_cashier_shift")){alert("Access denied. This report has not been assigned to your user account.");return;}
   const rows=fnbCashierShiftRows(); const shift=rows.find(x=>String(x.id)===String(id));
   if(!shift){alert("F&B cashier shift not found.");return;}
-  if(String(shift.propertyId||"")!==String(currentPropertyId||"")){alert("Selected shift belongs to a different property.");return;}
   if(shift.status!=="Open"){alert("This F&B cashier shift is already closed.");return;}
   const sum=fnbShiftSales(shift),expected=Number(shift.openingFloat||0)+Number(sum.cash||0);
   const raw=prompt("Actual cash counted for "+shift.outletName+" — "+shift.cashier+"\nExpected cash: "+reportMoney(expected)+"\n\nEnter actual cash counted:",expected.toFixed(2));
   if(raw===null)return;
   const actual=Number(raw); if(!Number.isFinite(actual)||actual<0){alert("Actual cash counted must be a valid non-negative number.");return;}
-  shift.status="Closed";shift.closedAt=localDateTime();shift.closedAtISO=new Date().toISOString();shift.closedBy=currentUser?.username||"Cashier";shift.orders=sum.orders;shift.netSales=sum.net;shift.cashSales=sum.cash;shift.cardSales=sum.card;shift.roomChargeSales=sum.room;shift.otherSales=sum.other;shift.expectedCash=expected;shift.actualCash=actual;shift.variance=actual-expected;
+  shift.status="Closed";shift.closedAt=localDateTime();shift.closedBy=currentUser?.username||"Cashier";shift.orders=sum.orders;shift.netSales=sum.net;shift.cashSales=sum.cash;shift.cardSales=sum.card;shift.roomChargeSales=sum.room;shift.otherSales=sum.other;shift.expectedCash=expected;shift.actualCash=actual;shift.variance=actual-expected;
   saveFnbCashierShiftRows(rows);
   logAudit("FNB_CASHIER_SHIFT_CLOSED",shift.id,"F&B cashier shift closed — "+shift.outletName+" — variance "+shift.variance,currentPropertyId);
   fnbRefreshCashierShift();alert("F&B cashier shift closed successfully.\nVariance: "+money(shift.variance));
@@ -15630,7 +15562,7 @@ function fnbRefreshCashierShift(){
   const date=String(document.getElementById("reportDate")?.value||cashierBusinessDate()||localDateString());
   const selected=String(select.value||"");
   const rows=fnbCashierShiftRows().filter(x=>String(x.propertyId||currentPropertyId)===String(currentPropertyId)&&String(x.date||"")===date&&(!selected||String(x.outletId||"")===selected));
-  box.innerHTML=rows.length?rows.map(shift=>{const live=fnbShiftSales(shift);const expected=shift.status==="Open"?Number(shift.openingFloat||0)+live.cash:Number(shift.expectedCash??(Number(shift.openingFloat||0)+live.cash));const actual=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0));const variance=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0)-expected);const action=shift.status==="Open"&&hasActionPermission('pos.shift_openclose')?`<button class="btn btn-primary btn-small" onclick="fnbCloseCashierShift('${escapeHtml(String(shift.id))}')">Close Shift</button>`:`<span class="badge badge-green">Closed</span>`;return `<tr><td><strong>${escapeHtml(shift.outletName||"")}</strong></td><td>${escapeHtml(shift.cashier||"")}</td><td>${escapeHtml(shift.status||"")}</td><td style="text-align:right">${live.orders}</td><td style="text-align:right">${reportMoney(live.net)}</td><td style="text-align:right">${reportMoney(live.cash)}</td><td style="text-align:right">${reportMoney(live.card)}</td><td style="text-align:right">${reportMoney(live.room)}</td><td style="text-align:right">${reportMoney(live.other)}</td><td style="text-align:right">${reportMoney(shift.openingFloat||0)}</td><td style="text-align:right">${reportMoney(expected)}</td><td style="text-align:right">${actual}</td><td style="text-align:right">${variance}</td><td>${action}</td></tr>`;}).join(""):`<tr><td class="empty" colspan="14">No F&amp;B cashier shift for the selected outlet/date.</td></tr>`;
+  box.innerHTML=rows.length?rows.map(shift=>{const live=fnbShiftSales(shift);const expected=shift.status==="Open"?Number(shift.openingFloat||0)+live.cash:Math.max(0,Number(shift.openingFloat||0)+live.cash);const actual=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0));const variance=shift.status==="Open"?"—":reportMoney(Number(shift.actualCash||0)-expected);const action=shift.status==="Open"&&hasActionPermission('pos.shift_openclose')?`<button class="btn btn-primary btn-small" onclick="fnbCloseCashierShift('${escapeHtml(String(shift.id))}')">Close Shift</button>`:`<span class="badge badge-green">Closed</span>`;return `<tr><td><strong>${escapeHtml(shift.outletName||"")}</strong></td><td>${escapeHtml(shift.cashier||"")}</td><td>${escapeHtml(shift.status||"")}</td><td style="text-align:right">${live.orders}</td><td style="text-align:right">${reportMoney(live.net)}</td><td style="text-align:right">${reportMoney(live.cash)}</td><td style="text-align:right">${reportMoney(live.card)}</td><td style="text-align:right">${reportMoney(live.room)}</td><td style="text-align:right">${reportMoney(live.other)}</td><td style="text-align:right">${reportMoney(shift.openingFloat||0)}</td><td style="text-align:right">${reportMoney(expected)}</td><td style="text-align:right">${actual}</td><td style="text-align:right">${variance}</td><td>${action}</td></tr>`;}).join(""):`<tr><td class="empty" colspan="14">No F&amp;B cashier shift for the selected outlet/date.</td></tr>`;
 }
 window.fnbOpenCashierShift=fnbOpenCashierShift;window.fnbCloseCashierShift=fnbCloseCashierShift;window.fnbRefreshCashierShift=fnbRefreshCashierShift;
 setTimeout(fnbRefreshCashierShift,0);
@@ -18455,7 +18387,7 @@ function reportShell(title,body){
   const w=window.open("","_blank","width=1000,height=800");if(!w){alert("Please allow pop-ups to print reports.");return;}
   w.document.write(`<html><head><title>${escapeHtml(title)}</title><style>body{font-family:Arial;padding:25px;color:#17251d}h1{margin-bottom:5px}h2{margin-top:25px}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}th{background:#f3f5f4}.right{text-align:right}.total{font-weight:bold}small{color:#666}@media print{.no-print{display:none}}
 #users .section{width:100%;max-width:none}#users .table-wrap{width:100%;overflow-x:auto}#users table{width:100%;min-width:900px}#users table th,#users table td{white-space:nowrap}#users table th:first-child,#users table td:first-child{min-width:160px}#users table th:last-child,#users table td:last-child{min-width:160px}#userModal .modal-box{max-width:900px;width:min(96vw,900px)}#userPermissionsGrid,#userReportPermissionsGrid{grid-template-columns:repeat(3,minmax(0,1fr)) !important}@media(max-width:900px){#userPermissionsGrid,#userReportPermissionsGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}@media(max-width:600px){#userPermissionsGrid,#userReportPermissionsGrid{grid-template-columns:1fr !important}}
-</style></head><body>${signatureHotelLogoHTML("max-width:165px;max-height:75px;margin:0 0 12px;")}<h1>${escapeHtml(settings?.property||"Hotel")} — ${escapeHtml(title)}</h1><small>Printed: ${new Date().toLocaleString()}</small>${body}<script>window.onload=function(){setTimeout(function(){window.print()},250)}<\/script></body></html>`);w.document.close();
+</style></head><body><h1>${escapeHtml(settings?.property||"Hotel")} — ${escapeHtml(title)}</h1><small>Printed: ${new Date().toLocaleString()}</small>${body}<script>window.onload=function(){setTimeout(function(){window.print()},250)}<\/script></body></html>`);w.document.close();
 }
 function accountingReportHTML(type){
   const rev=accountingRevenueTotal(), exp=totalManualExpenses(), profit=rev-exp;
@@ -18726,7 +18658,7 @@ window.printGuestFolio=function(reservationId){
   const printedRoom=String(r.roomNumber||r.room||((r.roomId!=null&&typeof getRoomLabel==="function")?getRoomLabel(r.roomId):"")||"Unassigned");
   const activeProperty=(typeof getProperty==="function"?getProperty():null)||{};
   const invoiceHotelName=String(settings?.propertyName||(typeof settings?.property==="string"?settings.property:settings?.property?.name)||activeProperty.name||properties.find(x=>String(x.id)===String(currentPropertyId))?.name||"Hotel");
-  const invoiceBody=`${signatureHotelLogoHTML("max-width:175px;max-height:82px;margin:0 0 10px;")}<div class="hotel-letterhead-name">${escapeHtml(invoiceHotelName)}</div><div class="invoice-head"><div><h1>GUEST INVOICE</h1><div class="muted">Invoice Date: ${escapeHtml(accountingBusinessDate())}</div></div><div class="invoice-ref"><strong>Invoice</strong><br>${escapeHtml(bookingRef)}</div></div>
+  const invoiceBody=`<div class="hotel-letterhead-name">${escapeHtml(invoiceHotelName)}</div><div class="invoice-head"><div><h1>GUEST INVOICE</h1><div class="muted">Invoice Date: ${escapeHtml(accountingBusinessDate())}</div></div><div class="invoice-ref"><strong>Invoice</strong><br>${escapeHtml(bookingRef)}</div></div>
   <div class="guest-grid"><div><span>Guest Name</span><strong>${escapeHtml(guest)}</strong></div><div><span>Room Number</span><strong>${escapeHtml(printedRoom)}</strong></div><div><span>Check-in</span><strong>${escapeHtml(r.checkIn||"—")}</strong></div><div><span>Check-out</span><strong>${escapeHtml(r.checkOut||"—")}</strong></div></div>
   <table><thead><tr><th>Description</th><th class="right">Amount</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${escapeHtml(x[0])}</td><td class="right">${accMoney(x[1])}</td></tr>`).join("")}</tbody><tfoot><tr><td>Invoice Total</td><td class="right">${accMoney(total)}</td></tr><tr><td>Payments Received</td><td class="right">${accMoney(paid)}</td></tr><tr class="grand"><td>Balance Due</td><td class="right">${accMoney(bal)}</td></tr></tfoot></table>
   <h2 class="payments-title">Payment Details</h2><table><thead><tr><th>Date</th><th>Reference</th><th>Method</th><th class="right">Amount</th></tr></thead><tbody>${payRows||"<tr><td colspan='4'>No Guest Folio payments</td></tr>"}</tbody></table><div class="signatures"><div>Guest Signature</div><div>Authorized Signature</div></div>`;
@@ -22278,7 +22210,7 @@ function cloudPropertyToLocal(row,existing){
       'rateAllocationMatrix','rateAllocationMatrixLocal','rateAllocationMatrixForeign',
       'roomTypes','mealPlanFoodPercentages','licenseHolder','licenseKey','supportContact',
       'installationId','experiences','eventBookings',
-      'hotelLogoData','restaurants','posMenu','selectedPOSOutletId'
+      'restaurants','posMenu','selectedPOSOutletId'
     ];
     CONFIG_KEYS.forEach(k=>{
       if(Object.prototype.hasOwnProperty.call(cloudSettings,k)){
@@ -24278,7 +24210,7 @@ document.addEventListener('click',function(e){const b=e.target?.closest?.('butto
     'rateAllocationMatrix','rateAllocationMatrixLocal','rateAllocationMatrixForeign',
     'roomTypes','mealPlanFoodPercentages','licenseHolder','licenseKey','supportContact',
     'installationId','experiences','eventBookings','invoicePhone2','invoiceEmail',
-    'hotelLogoData','restaurants','posMenu','selectedPOSOutletId'
+    'restaurants','posMenu','selectedPOSOutletId'
   ];
   function mergeCloudConfig(property,row){
     const cloud=(row?.settings_data&&typeof row.settings_data==='object')?row.settings_data:{};
@@ -26599,8 +26531,8 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   }
   async function publish(){
     try{
-      const a=await push(DAILY_KEY);
-      return !!a;
+      const a=await push(DAILY_KEY),b=await push(SHIFT_KEY);
+      return !!(a||b);
     }catch(e){
       console.warn('F&B closing cloud save failed:',e);
       return false;
@@ -26622,8 +26554,8 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   }
   function bind(){
     wrap('fnbCloseOutlet','daily');
-    // FIX62: Shift updates are handled synchronously by v415 canonical sync.
-
+    wrap('fnbOpenCashierShift','shift');
+    wrap('fnbCloseCashierShift','shift');
   }
   function boot(){
     bind();
@@ -26636,11 +26568,283 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
 </script>
-<!-- FIX63: obsolete v410 cashier sync wrapper disabled; canonical v415 handles shift sync -->
-<!-- FIX62: obsolete v411 cashier sync wrapper disabled; canonical v415 handles shift sync --><!-- FIX62: obsolete v412 cashier sync wrapper disabled; canonical v415 handles shift sync -->
+<script id="v2-1-410-fnb-cashier-shift-open-persist-fix">
+/* v2.1.410 — Cashier Shift Open persistence. Existing shift status is preserved.
+   After Open Shift is confirmed, publish the newly-created Open row immediately,
+   then hydrate from the cloud. */
+(function(){
+  'use strict';
+  if(window.__signatureV410FnbShiftOpenFix)return;
+  window.__signatureV410FnbShiftOpenFix=true;
+  function bind(){
+    const fn=window.fnbOpenCashierShift;
+    if(typeof fn!=='function'||fn.__v410)return;
+    const w=function(){
+      const before=(()=>{try{return JSON.parse(localStorage.getItem('signature_pms_fnb_cashier_shifts_v231')||'[]');}catch(e){return[];}})();
+      const r=fn.apply(this,arguments);
+      setTimeout(async()=>{
+        try{
+          if(window.signatureFnbClosingCloud&&typeof window.signatureFnbClosingCloud.publishShift==='function'){
+            await window.signatureFnbClosingCloud.publishShift();
+            await new Promise(res=>setTimeout(res,100));
+            if(typeof window.signatureFnbClosingCloud.hydrate==='function')await window.signatureFnbClosingCloud.hydrate(true);
+          }
+        }catch(e){console.warn('F&B cashier shift open persistence failed:',e);}
+      },350);
+      return r;
+    };
+    w.__v410=true;
+    window.fnbOpenCashierShift=w;
+  }
+  [250,1000,2500].forEach(ms=>setTimeout(bind,ms));
+})();
+</script>
+<script id="v2-1-411-fnb-cashier-shift-cloud-source-fix">
+/* v2.1.411 — F&B Cashier Shift cloud source-of-truth repair.
+   For the same property/outlet/business date, Admin and Reception must render
+   the exact same cloud shift record. Cloud rows replace stale local rows for
+   the active property; local rows for other properties are preserved.
+   No payroll, accounting, login, POS, purchasing, or reconciliation status is changed. */
+(function(){
+  'use strict';
+  if(window.__signatureV411FnbShiftCloudSource)return;
+  window.__signatureV411FnbShiftCloudSource=true;
+  const TABLE='pms_cloud_records';
+  const SHIFT_KEY='signature_pms_fnb_cashier_shifts_v231';
+  const prop=()=>String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'');
+  const client=()=>typeof initSupabaseClient==='function'?initSupabaseClient():null;
+  function readLocal(){try{const v=JSON.parse(localStorage.getItem(SHIFT_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}}
+  function writeLocal(v){try{localStorage.setItem(SHIFT_KEY,JSON.stringify(Array.isArray(v)?v:[]));return true;}catch(e){return false;}}
+  async function getCloud(){
+    const c=client(),p=prop();
+    if(!c||!p)return null;
+    const ses=await c.auth.getSession();
+    const user=ses?.data?.session?.user;
+    if(!user)return null;
+    const q=await c.from(TABLE).select('data,updated_at').eq('property_id',p).eq('storage_key',SHIFT_KEY).maybeSingle();
+    if(q.error)throw q.error;
+    if(!q.data)return {rows:[],exists:false};
+    return {rows:Array.isArray(q.data.data)?q.data.data:[],exists:true,updatedAt:q.data.updated_at||null};
+  }
+  async function hydrateShift(){
+    try{
+      const p=prop(); if(!p)return false;
+      const cloud=await getCloud(); if(!cloud)return false;
+      if(!cloud.exists)return false;
+      const local=readLocal();
+      const other=local.filter(x=>String(x?.propertyId||'')!==p);
+      const mine=cloud.rows.map(x=>({...x,propertyId:p}));
+      /* Cloud is authoritative for the active property. This removes stale
+         Admin/Reception local copies that can make one window show Open while
+         the other shows Closed/none. */
+      writeLocal(other.concat(mine));
+      try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift();}catch(e){}
+      return true;
+    }catch(e){
+      console.warn('F&B cashier shift cloud-source refresh failed:',e);
+      return false;
+    }
+  }
+  async function publishShiftThenHydrate(){
+    try{
+      if(window.signatureFnbClosingCloud&&typeof window.signatureFnbClosingCloud.publishShift==='function'){
+        await window.signatureFnbClosingCloud.publishShift();
+      }
+      return await hydrateShift();
+    }catch(e){
+      console.warn('F&B cashier shift cloud publish failed:',e);
+      return false;
+    }
+  }
+  window.signatureFnbCashierShiftCloud={hydrate:hydrateShift,publishThenHydrate:publishShiftThenHydrate};
+  function bind(){
+    const fn=window.fnbOpenCashierShift;
+    if(typeof fn==='function'&&!fn.__v411){
+      const w=function(){
+        const r=fn.apply(this,arguments);
+        setTimeout(()=>publishShiftThenHydrate(),700);
+        return r;
+      };
+      w.__v411=true; window.fnbOpenCashierShift=w;
+    }
+  }
+  function boot(){
+    bind();
+    [600,1600,3000].forEach(ms=>setTimeout(bind,ms));
+    [1200,3000,6000].forEach(ms=>setTimeout(hydrateShift,ms));
+    // FIX19: v409/v415 own background cashier-shift refresh. Keep this
+    // script's initial hydration and explicit open-shift publish/hydrate path,
+    // but avoid a second 30s timer plus focus/visibility duplicate GETs.
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+</script><script id="v2-1-412-fnb-cashier-shift-open-persist-final-fix">
+(function(){
+  'use strict';
+  if(window.__signatureV412FnbShiftOpenFinal)return;
+  window.__signatureV412FnbShiftOpenFinal=true;
+  const KEY='signature_pms_fnb_cashier_shifts_v231';
+  const TABLE='pms_cloud_records';
+  function propertyId(){try{return String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'')}catch(e){return ''}}
+  function localRows(){try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[]}catch(e){return []}}
+  function render(){try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}}
+  async function publishExact(){
+    const c=typeof initSupabaseClient==='function'?initSupabaseClient():null; const p=propertyId();
+    if(!c||!p)return false;
+    const ses=await c.auth.getSession(); const user=ses?.data?.session?.user; if(!user)return false;
+    const rows=localRows().filter(x=>String(x?.propertyId||p)===p).map(x=>({...x,propertyId:p}));
+    const q=await c.from(TABLE).upsert({property_id:p,storage_key:KEY,data:rows,updated_by:user.id||null,updated_at:new Date().toISOString()},{onConflict:'property_id,storage_key'});
+    if(q.error)throw q.error; return true;
+  }
+  function bind(){
+    const fn=window.fnbOpenCashierShift; if(typeof fn!=='function'||fn.__v412)return;
+    const w=function(){
+      const before=localRows().length; const result=fn.apply(this,arguments);
+      setTimeout(async()=>{try{if(localRows().length>=before){await publishExact();render();}}catch(e){console.warn('F&B cashier shift final open publish failed:',e);render();}},250);
+      return result;
+    };
+    w.__v412=true; window.fnbOpenCashierShift=w;
+  }
+  [300,1200,2500,4500].forEach(ms=>setTimeout(bind,ms));
+})();
+</script>
 
-<!-- FIX62: obsolete v413 cashier sync wrapper disabled; canonical v415 handles shift sync -->
-<!-- FIX62: obsolete v414 cashier sync wrapper disabled; canonical v415 handles shift sync -->
+<script id="v2-1-413-fnb-cashier-shift-open-guard">
+(function(){
+  'use strict';
+  if(window.__signatureV413FnbShiftOpenGuard)return;
+  window.__signatureV413FnbShiftOpenGuard=true;
+  const KEY='signature_pms_fnb_cashier_shifts_v231';
+  const propertyId=()=>{try{return String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'')}catch(e){return ''}};
+  const read=()=>{try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
+  const write=a=>{try{localStorage.setItem(KEY,JSON.stringify(a||[]));return true}catch(e){return false}};
+  const render=()=>{try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}};
+  function same(a,b){return String(a?.id||'')===String(b?.id||'');}
+  function protect(row){
+    if(!row||String(row.status||'')!=='Open')return;
+    const p=propertyId();
+    let active=true, ticks=0;
+    const timer=setInterval(async()=>{
+      ticks++;
+      try{
+        const rows=read();
+        const found=rows.some(x=>same(x,row));
+        if(!found && active){
+          const others=rows.filter(x=>String(x?.propertyId||'')!==p || !same(x,row));
+          others.push(row);
+          write(others);
+          render();
+          if(window.signatureFnbCashierShiftCloud?.publishThenHydrate){
+            try{await window.signatureFnbCashierShiftCloud.publishThenHydrate();}catch(e){}
+          }
+        }
+        if(ticks>=15){active=false;clearInterval(timer);}
+      }catch(e){if(ticks>=15){active=false;clearInterval(timer);}}
+    },1000);
+  }
+  function bind(){
+    const fn=window.fnbOpenCashierShift;
+    if(typeof fn!=='function'||fn.__v413)return;
+    const w=function(){
+      const before=read();
+      const result=fn.apply(this,arguments);
+      const after=read();
+      const p=propertyId();
+      const added=after.find(x=>String(x?.propertyId||'')===p && String(x?.status||'')==='Open' && !before.some(y=>same(x,y)));
+      if(added)protect(added);
+      return result;
+    };
+    w.__v413=true;
+    window.fnbOpenCashierShift=w;
+  }
+  [300,1000,2000,4000].forEach(ms=>setTimeout(bind,ms));
+})();
+</script>
+<script id="v2-1-414-fnb-cashier-shift-cloud-key-fix">
+(function(){
+  'use strict';
+  if(window.__signatureV414FnbShiftCloudKey)return;
+  window.__signatureV414FnbShiftCloudKey=true;
+  const TABLE='pms_cloud_records';
+  const PROPKEY='signature_pms_fnb_cashier_shifts';
+  const LEGACY='signature_pms_fnb_cashier_shifts_v231';
+  const prop=()=>String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'');
+  const client=()=>typeof initSupabaseClient==='function'?initSupabaseClient():null;
+  const read=(k)=>{try{const a=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
+  const write=(k,a)=>{try{localStorage.setItem(k,JSON.stringify(Array.isArray(a)?a:[]));return true}catch(e){return false}};
+  async function auth(){
+    const c=client(),p=prop(); if(!c||!p)return null;
+    const s=await c.auth.getSession(); if(s.error)throw s.error;
+    const u=s.data?.session?.user; return u?{c,p,u}:null;
+  }
+  function localMine(){const p=prop();return read(LEGACY).filter(x=>String(x?.propertyId||p)===p).map(x=>({...x,propertyId:p}));}
+  function mergeIntoLocal(cloud){
+    const p=prop(), other=read(LEGACY).filter(x=>String(x?.propertyId||'')!==p);
+    const map=new Map();
+    (Array.isArray(cloud)?cloud:[]).forEach(x=>map.set(String(x?.id||JSON.stringify(x)),{...x,propertyId:p}));
+    localMine().forEach(x=>map.set(String(x?.id||JSON.stringify(x)),x));
+    write(LEGACY,other.concat([...map.values()]));
+  }
+  async function publish(){
+    const a=await auth(); if(!a)return false;
+    const rows=localMine();
+    const q=await a.c.from(TABLE).upsert({property_id:a.p,storage_key:PROPKEY,data:rows,updated_by:a.u.id||null,updated_at:new Date().toISOString()},{onConflict:'property_id,storage_key'});
+    if(q.error)throw q.error;
+    return true;
+  }
+  async function pull(){
+    const a=await auth(); if(!a)return false;
+    const q=await a.c.from(TABLE).select('data,updated_at').eq('property_id',a.p).eq('storage_key',PROPKEY).maybeSingle();
+    if(q.error)throw q.error;
+    if(!q.data)return false;
+    mergeIntoLocal(Array.isArray(q.data.data)?q.data.data:[]);
+    try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
+    return true;
+  }
+  async function ensure(){
+    try{
+      const a=await auth(); if(!a)return;
+      const q=await a.c.from(TABLE).select('data').eq('property_id',a.p).eq('storage_key',PROPKEY).maybeSingle();
+      if(q.error)throw q.error;
+      if(!q.data){ await publish(); return; }
+      /* Exact cloud key is authoritative. Pull it before normal publish so an
+         existing shift is not lost when the page/window opens. */
+      mergeIntoLocal(Array.isArray(q.data.data)?q.data.data:[]);
+      try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
+    }catch(e){console.warn('F&B cashier shift exact cloud key sync failed:',e)}
+  }
+  window.signatureFnbCashierShiftCloudKey={publish,pull,ensure,storageKey:PROPKEY};
+  function bindOpen(){
+    const fn=window.fnbOpenCashierShift;
+    if(typeof fn!=='function'||fn.__v414)return;
+    const w=function(){
+      const r=fn.apply(this,arguments);
+      setTimeout(async()=>{try{await publish();await pull()}catch(e){console.warn('F&B cashier shift open cloud sync failed:',e)}},500);
+      return r;
+    };
+    w.__v414=true;window.fnbOpenCashierShift=w;
+  }
+  function bindClose(){
+    const fn=window.fnbCloseCashierShift;
+    if(typeof fn!=='function'||fn.__v414)return;
+    const w=function(){
+      const r=fn.apply(this,arguments);
+      setTimeout(async()=>{try{await publish();await pull()}catch(e){console.warn('F&B cashier shift close cloud sync failed:',e)}},500);
+      return r;
+    };
+    w.__v414=true;window.fnbCloseCashierShift=w;
+  }
+  function boot(){
+    bindOpen();bindClose();
+    [300,1000,2500,4500].forEach(ms=>setTimeout(()=>{bindOpen();bindClose();},ms));
+    [1200,3500].forEach(ms=>setTimeout(ensure,ms));
+    // FIX19: v415 is the canonical background shift hydrator. Keep the
+    // initial key-repair checks and v414 open/close wrappers, but remove this
+    // duplicate 30s/focus/visibility polling path.
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+</script>
 \n<script id="v2-1-418-night-audit-cashier-cloud-fix">
 /* v2.1.418 — Night Audit reads the property/business-date cashier closing from cloud.
    The cashier close is property/date scoped; it is not tied to the logged-in Night Auditor.
@@ -28001,7 +28205,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     'rateAllocationMatrix','rateAllocationMatrixLocal','rateAllocationMatrixForeign',
     'roomTypes','mealPlanFoodPercentages','licenseHolder','licenseKey','supportContact',
     'installationId','experiences','eventBookings','invoicePhone2','invoiceEmail',
-    'hotelLogoData','restaurants','posMenu','selectedPOSOutletId'
+    'restaurants','posMenu','selectedPOSOutletId'
   ];
 
   function configSnapshot(src){
@@ -28174,7 +28378,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
          'bookingTypes','rateMatrix','roomRateMatrix','roomRateMatrixLocal','roomRateMatrixForeign',
          'rateAllocationMatrix','rateAllocationMatrixLocal','rateAllocationMatrixForeign',
          'roomTypes','mealPlanFoodPercentages','experiences','eventBookings',
-         'hotelLogoData','restaurants','posMenu','selectedPOSOutletId'].forEach(k=>{
+         'restaurants','posMenu','selectedPOSOutletId'].forEach(k=>{
           if(!Object.prototype.hasOwnProperty.call(cloud,k) && Object.prototype.hasOwnProperty.call(existing,k)){
             try{missing[k]=JSON.parse(JSON.stringify(existing[k]));}catch(e){missing[k]=existing[k];}
           }
@@ -29818,139 +30022,171 @@ button[id*="H999ResetBtn"], button[id*="H999Reset"], #v288H999ResetBtn, #v287H99
 </script>
 
 <script id="v2-1-415-fnb-cashier-shift-final-flow-fix">
-/* FIX63: one cloud-backed F&B shift writer, safe merge and verified persistence.
-   Existing local records are never deleted simply because a cloud record is absent.
-   This script does not alter KOT/BOT, invoices or printer routing. */
+/* v2.1.415 — F&B Cashier Shift final hotel flow.
+   Rules:
+   1) Daily Closing CLOSED blocks a new shift for the same property/outlet/date.
+   2) Open Shift is published to the canonical cloud key immediately.
+   3) Admin and Reception hydrate the same canonical cloud key.
+   4) Closing a shift publishes the same canonical record.
+   Login, Restaurant POS, Purchasing, Payroll and Accounting are untouched. */
 (function(){
   'use strict';
   if(window.__signatureV415FnbFinalFlow)return;
   window.__signatureV415FnbFinalFlow=true;
+
   const TABLE='pms_cloud_records';
-  const KEY='signature_pms_fnb_cashier_shifts';
-  const LEGACY='signature_pms_fnb_cashier_shifts_v231';
-  const DAILY='signature_pms_fnb_closings';
-  let busy=false;
+  const SHIFT_KEY='signature_pms_fnb_cashier_shifts';
+  const LEGACY_KEY='signature_pms_fnb_cashier_shifts_v231';
+  const DAILY_KEY='signature_pms_fnb_closings';
   const prop=()=>String((typeof currentPropertyId!=='undefined'&&currentPropertyId)||window.currentPropertyId||'');
   const client=()=>typeof initSupabaseClient==='function'?initSupabaseClient():null;
-  const read=k=>{try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch(e){return[]}};
-  const write=(k,v)=>{localStorage.setItem(k,JSON.stringify(v));};
-  const mine=(rows,p)=>rows.filter(x=>String(x?.propertyId||p)===p).map(x=>({...x,propertyId:p}));
-  const identity=x=>String(x?.id||'');
-  const date=()=>String(document.getElementById('reportDate')?.value||cashierBusinessDate()||localDateString()).slice(0,10);
-  const outlet=()=>String(document.getElementById('fnbCashierOutletSelect')?.value||'');
-  function status(msg,isError){
-    let b=document.getElementById('fix63ShiftSaveStatus');
-    if(!b){const holder=document.getElementById('reportFNBCashierShift');if(!holder)return;
-      b=document.createElement('div');b.id='fix63ShiftSaveStatus';b.setAttribute('role','status');
-      b.style.cssText='margin:8px 0;padding:10px;border-radius:6px;font-size:13px;white-space:pre-wrap';
-      (holder.closest('.table-wrap')||holder.parentNode).parentNode.insertBefore(b,holder.closest('.table-wrap')||holder);
-    }
-    b.style.background=isError?'#fff1f2':'#edf7ed';b.style.color=isError?'#991b1b':'#166534';b.textContent=msg;
+  const read=(k)=>{try{const a=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
+  const write=(k,a)=>{try{localStorage.setItem(k,JSON.stringify(Array.isArray(a)?a:[]));return true}catch(e){return false}};
+  const currentDate=()=>String(document.getElementById('reportDate')?.value||cashierBusinessDate()||localDateString()).slice(0,10);
+  const currentOutlet=()=>String(document.getElementById('fnbCashierOutletSelect')?.value||'');
+
+  async function auth(){
+    const c=client(),p=prop();
+    if(!c||!p)return null;
+    const s=await c.auth.getSession();
+    if(s.error)throw s.error;
+    const u=s.data?.session?.user;
+    return u?{c,p,u}:null;
   }
-  async function session(p){
-    const c=client();if(!c||!p)throw Error('Property / Supabase client is unavailable.');
-    const r=await c.auth.getSession();if(r.error)throw r.error;
-    const u=r.data?.session?.user;if(!u)throw Error('Supabase session not available. Log in through the deployed PMS address.');
-    return {c,p,u};
-  }
-  async function fetchRows(s,key){
-    const q=await s.c.from(TABLE).select('data').eq('property_id',s.p).eq('storage_key',key).maybeSingle();
+
+  async function cloudRows(key){
+    const a=await auth(); if(!a)return null;
+    const q=await a.c.from(TABLE).select('data').eq('property_id',a.p).eq('storage_key',key).maybeSingle();
     if(q.error)throw q.error;
-    if(!q.data)return null;
-    if(!Array.isArray(q.data.data))throw Error('Unexpected cloud cashier-shift data format.');
-    return q.data.data;
+    return q.data ? (Array.isArray(q.data.data)?q.data.data:[]) : null;
   }
-  function merged(remote,local,p){
-    const m=new Map();
-    (remote||[]).forEach(x=>{if(identity(x))m.set(identity(x),{...x,propertyId:p})});
-    mine(local,p).forEach(x=>{if(!identity(x))return;
-      const prev=m.get(identity(x));
-      // Closed status on either side must not silently revert to Open.
-      if(prev?.status==='Closed'&&x.status==='Open')return;
-      m.set(identity(x),{...x,propertyId:p});
+
+  async function saveCloud(key,rows){
+    const a=await auth(); if(!a)return false;
+    const q=await a.c.from(TABLE).upsert({
+      property_id:a.p,
+      storage_key:key,
+      data:Array.isArray(rows)?rows:[],
+      updated_by:a.u.id||null,
+      updated_at:new Date().toISOString()
+    },{onConflict:'property_id,storage_key'});
+    if(q.error)throw q.error;
+    return true;
+  }
+
+  function normalize(rows){
+    const p=prop(),map=new Map();
+    (Array.isArray(rows)?rows:[]).forEach(x=>{
+      if(String(x?.propertyId||p)!==p)return;
+      const id=String(x?.id||JSON.stringify(x));
+      map.set(id,{...x,propertyId:p});
     });
-    return [...m.values()];
+    return [...map.values()];
   }
-  function setLocal(rows,p){
-    const other=read(LEGACY).filter(x=>String(x?.propertyId||'')!==p);
-    write(LEGACY,other.concat(rows));
-    if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift();
+
+  function localShiftRows(){return normalize(read(LEGACY_KEY));}
+
+  function rawDailyClosed(localRows,outlet,date){
+    return (Array.isArray(localRows)?localRows:[]).some(x=>
+      String(x?.propertyId||prop())===prop() &&
+      String(x?.outletId||'')===String(outlet) &&
+      String(x?.date||'').slice(0,10)===String(date) &&
+      String(x?.status||'').toLowerCase()==='closed'
+    );
   }
-  async function publish(s,rows){
-    const result=await s.c.from(TABLE).upsert({property_id:s.p,storage_key:KEY,data:rows,updated_by:s.u.id,updated_at:new Date().toISOString()},{onConflict:'property_id,storage_key'});
-    if(result.error)throw result.error;
-    const verified=await fetchRows(s,KEY);
-    if(!Array.isArray(verified))throw Error('Cloud record missing after save.');
-    const savedIds=new Map(verified.map(x=>[identity(x),x]));
-    for(const r of rows){const v=savedIds.get(identity(r));if(!v||String(v.status)!==String(r.status))throw Error('Cloud verification mismatch for shift '+identity(r));}
-    return verified;
+
+  async function dailyClosed(outlet,date){
+    const local=read(DAILY_KEY);
+    if(rawDailyClosed(local,outlet,date))return true;
+    try{
+      const cloud=await cloudRows(DAILY_KEY);
+      if(Array.isArray(cloud)){
+        if(rawDailyClosed(cloud,outlet,date)){
+          write(DAILY_KEY,local.filter(x=>String(x?.propertyId||'')!==prop()).concat(cloud.map(x=>({...x,propertyId:prop()}))));
+          return true;
+        }
+      }
+    }catch(e){console.warn('F&B daily closing cloud check failed:',e)}
+    return false;
   }
-  async function dailyIsClosed(s,d,o){
-    const local=mine(read(DAILY),s.p);
-    let remote=[];try{remote=await fetchRows(s,DAILY)||[]}catch(e){throw Error('Cannot verify Daily Closing: '+(e.message||e));}
-    return [...local,...remote].some(x=>String(x?.outletId||'')===o&&String(x?.date||'').slice(0,10)===d&&String(x?.status||'').toLowerCase()==='closed');
+
+  async function hydrateCanonical(){
+    try{
+      const cloud=await cloudRows(SHIFT_KEY);
+      if(!Array.isArray(cloud))return false;
+      const other=read(LEGACY_KEY).filter(x=>String(x?.propertyId||'')!==prop());
+      const mine=cloud.map(x=>({...x,propertyId:prop()}));
+      write(LEGACY_KEY,other.concat(mine));
+      try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
+      return true;
+    }catch(e){
+      console.warn('F&B canonical cashier shift hydrate failed:',e);
+      return false;
+    }
   }
-  async function refresh(){
-    if(busy)return;
-    try{const p=prop(),s=await session(p),remote=await fetchRows(s,KEY);
-      if(prop()!==p)return;
-      // A missing cloud row is NOT proof that local shifts should be erased.
-      const rows=merged(remote,read(LEGACY),p);setLocal(rows,p);
-    }catch(e){console.warn('FIX63 cashier shift refresh:',e.message||e)}
+
+  async function publishCanonical(){
+    try{
+      const rows=localShiftRows();
+      return await saveCloud(SHIFT_KEY,rows);
+    }catch(e){
+      console.warn('F&B canonical cashier shift publish failed:',e);
+      return false;
+    }
   }
+
   function wrapOpen(){
-    const orig=window.fnbOpenCashierShift;
-    if(typeof orig!=='function'||orig.__fix63)return;
-    const wrapped=async function(){
-      if(busy){status('Cashier Shift save is already running.',true);return;}
-      busy=true;const p=prop();
-      try{
-        const s=await session(p),d=String(cashierBusinessDate()||localDateString()).slice(0,10),o=outlet();
-        if(!o)throw Error('Select an active restaurant outlet.');
-        if(await dailyIsClosed(s,d,o))throw Error('This outlet is already Daily Closed for '+d+'.');
-        const remote=await fetchRows(s,KEY),before=merged(remote,read(LEGACY),p);
-        if(prop()!==p)throw Error('Selected property changed. Please try again.');
-        setLocal(before,p);
-        const ids=new Set(before.map(identity));
-        // Original function applies existing permission and duplicate checks.
-        orig.apply(this,arguments);
-        const after=mine(read(LEGACY),p);
-        const created=after.filter(x=>!ids.has(identity(x))&&x.status==='Open');
-        if(!created.length)return;
-        status('Saving cashier shift to cloud…',false);
-        const verified=await publish(s,merged(remote,after,p));
-        if(prop()!==p)throw Error('Selected property changed during save.');
-        setLocal(merged(verified,after,p),p);
-        status('Cashier Shift saved and verified in Supabase cloud.',false);
-      }catch(e){console.error('FIX63 Open Shift save failed:',e);status('Cashier Shift NOT cloud-confirmed: '+(e.message||e)+'. Do not rely on this shift until resolved.',true);}
-      finally{busy=false;}
-    };wrapped.__fix63=true;window.fnbOpenCashierShift=wrapped;
+    const fn=window.fnbOpenCashierShift;
+    if(typeof fn!=='function'||fn.__v415)return;
+    const w=async function(){
+      const date=currentDate(),outlet=currentOutlet();
+      if(!outlet){alert('Please select an active F&B outlet.');return;}
+
+      /* Always check the latest Daily Closing state before creating a shift. */
+      if(await dailyClosed(outlet,date)){
+        alert('Daily Closing is already closed for this outlet and business date.\n\nA new cashier shift cannot be opened.');
+        try{if(typeof fnbRefreshCashierShift==='function')fnbRefreshCashierShift()}catch(e){}
+        return;
+      }
+
+      /* Pull the canonical cloud shift first so another user's open shift is seen. */
+      await hydrateCanonical();
+      const result=fn.apply(this,arguments);
+      setTimeout(async()=>{
+        try{
+          await publishCanonical();
+          await hydrateCanonical();
+        }catch(e){console.warn('F&B final open cloud sync failed:',e)}
+      },350);
+      return result;
+    };
+    w.__v415=true;
+    window.fnbOpenCashierShift=w;
   }
+
   function wrapClose(){
-    const orig=window.fnbCloseCashierShift;
-    if(typeof orig!=='function'||orig.__fix63)return;
-    const wrapped=async function(){
-      if(busy){status('Cashier Shift save is already running.',true);return;}
-      busy=true;const p=prop();
-      try{
-        const s=await session(p),remote=await fetchRows(s,KEY);
-        setLocal(merged(remote,read(LEGACY),p),p);
-        const id=String(arguments[0]||'');const previous=mine(read(LEGACY),p).find(x=>identity(x)===id);
-        if(!previous||previous.status!=='Open')throw Error('No open shift found to close.');
-        orig.apply(this,arguments);
-        const after=mine(read(LEGACY),p);const changed=after.find(x=>identity(x)===id);
-        if(!changed||changed.status!=='Closed')return; // User cancelled cash count.
-        const verified=await publish(s,merged(remote,after,p));
-        if(prop()!==p)throw Error('Selected property changed during save.');
-        setLocal(merged(verified,after,p),p);
-        status('Closed Cashier Shift verified in Supabase cloud.',false);
-      }catch(e){console.error('FIX63 Close Shift save failed:',e);status('Cashier Shift close NOT cloud-confirmed: '+(e.message||e),true)}
-      finally{busy=false;}
-    };wrapped.__fix63=true;window.fnbCloseCashierShift=wrapped;
+    const fn=window.fnbCloseCashierShift;
+    if(typeof fn!=='function'||fn.__v415)return;
+    const w=function(){
+      const result=fn.apply(this,arguments);
+      setTimeout(async()=>{
+        try{await publishCanonical();await hydrateCanonical();}
+        catch(e){console.warn('F&B final close cloud sync failed:',e)}
+      },350);
+      return result;
+    };
+    w.__v415=true;
+    window.fnbCloseCashierShift=w;
   }
-  function boot(){wrapOpen();wrapClose();[500,1500,3000].forEach(ms=>setTimeout(()=>{wrapOpen();wrapClose()},ms));
-    setTimeout(refresh,2000);setInterval(()=>{if(!document.hidden)refresh()},30000);
-    window.addEventListener('focus',refresh);
+
+  function bind(){wrapOpen();wrapClose()}
+  function boot(){
+    bind();
+    [500,1500,3000,5000].forEach(ms=>setTimeout(bind,ms));
+    [1200,3500].forEach(ms=>setTimeout(hydrateCanonical,ms));
+    setInterval(()=>{if(!document.hidden)hydrateCanonical()},30000);
+    window.addEventListener('focus',hydrateCanonical);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)hydrateCanonical()});
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
