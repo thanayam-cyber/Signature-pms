@@ -13080,6 +13080,31 @@ function renderPOSInvoices(){
    Full invoice reversal: mandatory reason + Admin/Manager authorization,
    stock restoration, payment reversal and accounting journals.
 ========================================================= */
+/* VOID/REFUND SCOPE FIX ONLY: accounting snapshot helpers exist inside the Accounting IIFE;
+   expose identical local copies to the main POS scope. No printing or settlement code changed. */
+function signatureTableLKRAccountingSnapshot(sale){
+  const b=sale?.taxBreakdown;
+  if(sale?.billingModel!=='table-lkr-v1' || String(sale.currency||'').toUpperCase()!=='LKR' || String(b?.calculationCurrency||'').toUpperCase()!=='LKR')return null;
+  const values=[sale.subtotal,b.subtotal,b.serviceCharge,b.tax,sale.total,b.total,sale.discount||0];
+  if(values.some(v=>v==null || v==='' || !Number.isFinite(Number(v)) || Number(v)<0))return null;
+  const [subtotal,billSubtotal,serviceCharge,vat,total,billTotal,discount]=values.map(Number);
+  if(discount>subtotal || Math.abs(subtotal-billSubtotal)>0.000001 || Math.abs(total-billTotal)>0.000001 || Math.abs(subtotal-discount+serviceCharge+vat-total)>0.000001)return null;
+  return {subtotal:subtotal-discount,grossSubtotal:subtotal,discount,serviceCharge,vat,total,taxApplied:b.taxApplied===true};
+}
+function signatureTableLKRRevenueAccount(sale){
+  const outlets=getPOSOutlets();
+  const outlet=outlets.find(o=>String(o.id)===String(sale.outletId||''));
+  const items=Array.isArray(sale.items)?sale.items:[];
+  const itemBar=items.some(it=>{
+    const itemOutlet=outlets.find(o=>String(o.id)===String(it.outletId||''));
+    return String(it.outletType||itemOutlet?.outletType||'').toLowerCase()==='bar' ||
+           String(it.outletName||itemOutlet?.name||'').toLowerCase().includes('bar') ||
+           String(it.id||'').toLowerCase().startsWith('bar_');
+  });
+  return String(sale.outletType||outlet?.outletType||'').toLowerCase()==='bar' ||
+         String(sale.outletName||outlet?.name||'').toLowerCase().includes('bar') || itemBar?'Bar Revenue':'Restaurant Revenue';
+}
+
 async function fnbVoidInvoice(saleId){
   /* Local rounding helper: this function lives in the main script, while the Stores module is an IIFE. */
   const round2=v=>{const n=Number(v);return Number.isFinite(n)?Math.round((n+Number.EPSILON)*100)/100:0;};
