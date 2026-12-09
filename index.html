@@ -10,7 +10,8 @@
 
 
 <!-- Purchasing property isolation hardening FIX6 -->
-<html lang="en"><head>\n<!-- Daily Revenue tax preview v7: merges current property and active config to avoid stale disabled flags masking enabled tax settings. Preview only; does not post accounting. -->\n<!-- Daily Revenue tax preview v6: uses global getProperty(currentPropertyId), normalizes boolean settings, and falls back to loaded tax controls only when saved fields are absent. -->\n<!-- Daily Revenue tax preview v5: selected property config with active settings fallback. Preview only. -->\n<!-- Daily Revenue tax preview v4: reads saved tax settings from selected property record. Preview only. -->\n<!-- Daily Revenue tax preview v3: reads loaded tax controls. Preview only; not full POS/Folio/GL integration. -->
+<html lang="en"><head>
+<!-- FIX70: Accounting snapshot/revenue helpers moved to shared scope for POS Void/Refund. TEST ONLY. -->\n<!-- Daily Revenue tax preview v7: merges current property and active config to avoid stale disabled flags masking enabled tax settings. Preview only; does not post accounting. -->\n<!-- Daily Revenue tax preview v6: uses global getProperty(currentPropertyId), normalizes boolean settings, and falls back to loaded tax controls only when saved fields are absent. -->\n<!-- Daily Revenue tax preview v5: selected property config with active settings fallback. Preview only. -->\n<!-- Daily Revenue tax preview v4: reads saved tax settings from selected property record. Preview only. -->\n<!-- Daily Revenue tax preview v3: reads loaded tax controls. Preview only; not full POS/Folio/GL integration. -->
 <!-- Daily Revenue tax preview v2: use central tax configuration for selected property. Preview only; does not mutate source transactions. -->
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1.0" name="viewport"/>
@@ -13075,6 +13076,31 @@ function renderPOSInvoices(){
     }).join(""):"<tr><td colspan='7' class='empty'>No restaurant invoices match the selected date range / search.</td></tr>";
 }
 
+/* FIX39 — interpret only explicitly marked LKR table-sale snapshots.
+   Historical sales and posted journals are never rewritten or repaired. */
+function signatureTableLKRAccountingSnapshot(sale){
+  const b=sale?.taxBreakdown;
+  if(sale?.billingModel!=='table-lkr-v1' || String(sale.currency||'').toUpperCase()!=='LKR' || String(b?.calculationCurrency||'').toUpperCase()!=='LKR')return null;
+  const values=[sale.subtotal,b.subtotal,b.serviceCharge,b.tax,sale.total,b.total,sale.discount||0];
+  if(values.some(v=>v==null || v==='' || !Number.isFinite(Number(v)) || Number(v)<0))return null;
+  const [subtotal,billSubtotal,serviceCharge,vat,total,billTotal,discount]=values.map(Number);
+  if(discount>subtotal || Math.abs(subtotal-billSubtotal)>0.000001 || Math.abs(total-billTotal)>0.000001 || Math.abs(subtotal-discount+serviceCharge+vat-total)>0.000001)return null;
+  return {subtotal:subtotal-discount,grossSubtotal:subtotal,discount,serviceCharge,vat,total,taxApplied:b.taxApplied===true};
+}
+function signatureTableLKRRevenueAccount(sale){
+  const outlets=getPOSOutlets();
+  const outlet=outlets.find(o=>String(o.id)===String(sale.outletId||''));
+  const items=Array.isArray(sale.items)?sale.items:[];
+  const itemBar=items.some(it=>{
+    const itemOutlet=outlets.find(o=>String(o.id)===String(it.outletId||''));
+    return String(it.outletType||itemOutlet?.outletType||'').toLowerCase()==='bar' ||
+           String(it.outletName||itemOutlet?.name||'').toLowerCase().includes('bar') ||
+           String(it.id||'').toLowerCase().startsWith('bar_');
+  });
+  return String(sale.outletType||outlet?.outletType||'').toLowerCase()==='bar' ||
+         String(sale.outletName||outlet?.name||'').toLowerCase().includes('bar') || itemBar?'Bar Revenue':'Restaurant Revenue';
+}
+
 /* =========================================================
    F&B VOID / REFUND CONTROL
    Full invoice reversal: mandatory reason + Admin/Manager authorization,
@@ -17161,30 +17187,6 @@ function selectCurrentRevenueDate(){
   renderDailyRevenuePosting();
 }
 function accIsoDate(v){const t=String(v||'').trim();let m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):t.slice(0,10);}
-/* FIX39 — interpret only explicitly marked LKR table-sale snapshots.
-   Historical sales and posted journals are never rewritten or repaired. */
-function signatureTableLKRAccountingSnapshot(sale){
-  const b=sale?.taxBreakdown;
-  if(sale?.billingModel!=='table-lkr-v1' || String(sale.currency||'').toUpperCase()!=='LKR' || String(b?.calculationCurrency||'').toUpperCase()!=='LKR')return null;
-  const values=[sale.subtotal,b.subtotal,b.serviceCharge,b.tax,sale.total,b.total,sale.discount||0];
-  if(values.some(v=>v==null || v==='' || !Number.isFinite(Number(v)) || Number(v)<0))return null;
-  const [subtotal,billSubtotal,serviceCharge,vat,total,billTotal,discount]=values.map(Number);
-  if(discount>subtotal || Math.abs(subtotal-billSubtotal)>0.000001 || Math.abs(total-billTotal)>0.000001 || Math.abs(subtotal-discount+serviceCharge+vat-total)>0.000001)return null;
-  return {subtotal:subtotal-discount,grossSubtotal:subtotal,discount,serviceCharge,vat,total,taxApplied:b.taxApplied===true};
-}
-function signatureTableLKRRevenueAccount(sale){
-  const outlets=getPOSOutlets();
-  const outlet=outlets.find(o=>String(o.id)===String(sale.outletId||''));
-  const items=Array.isArray(sale.items)?sale.items:[];
-  const itemBar=items.some(it=>{
-    const itemOutlet=outlets.find(o=>String(o.id)===String(it.outletId||''));
-    return String(it.outletType||itemOutlet?.outletType||'').toLowerCase()==='bar' ||
-           String(it.outletName||itemOutlet?.name||'').toLowerCase().includes('bar') ||
-           String(it.id||'').toLowerCase().startsWith('bar_');
-  });
-  return String(sale.outletType||outlet?.outletType||'').toLowerCase()==='bar' ||
-         String(sale.outletName||outlet?.name||'').toLowerCase().includes('bar') || itemBar?'Bar Revenue':'Restaurant Revenue';
-}
 function signatureTableLKRDailyPaidSnapshots(date){
   const d=date||dailyRevenueSelectedDate();
   const outletIds=new Set(getPOSOutlets().map(o=>String(o.id)));
