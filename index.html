@@ -13080,31 +13080,6 @@ function renderPOSInvoices(){
    Full invoice reversal: mandatory reason + Admin/Manager authorization,
    stock restoration, payment reversal and accounting journals.
 ========================================================= */
-/* VOID/REFUND SCOPE FIX ONLY: accounting snapshot helpers exist inside the Accounting IIFE;
-   expose identical local copies to the main POS scope. No printing or settlement code changed. */
-function signatureTableLKRAccountingSnapshot(sale){
-  const b=sale?.taxBreakdown;
-  if(sale?.billingModel!=='table-lkr-v1' || String(sale.currency||'').toUpperCase()!=='LKR' || String(b?.calculationCurrency||'').toUpperCase()!=='LKR')return null;
-  const values=[sale.subtotal,b.subtotal,b.serviceCharge,b.tax,sale.total,b.total,sale.discount||0];
-  if(values.some(v=>v==null || v==='' || !Number.isFinite(Number(v)) || Number(v)<0))return null;
-  const [subtotal,billSubtotal,serviceCharge,vat,total,billTotal,discount]=values.map(Number);
-  if(discount>subtotal || Math.abs(subtotal-billSubtotal)>0.000001 || Math.abs(total-billTotal)>0.000001 || Math.abs(subtotal-discount+serviceCharge+vat-total)>0.000001)return null;
-  return {subtotal:subtotal-discount,grossSubtotal:subtotal,discount,serviceCharge,vat,total,taxApplied:b.taxApplied===true};
-}
-function signatureTableLKRRevenueAccount(sale){
-  const outlets=getPOSOutlets();
-  const outlet=outlets.find(o=>String(o.id)===String(sale.outletId||''));
-  const items=Array.isArray(sale.items)?sale.items:[];
-  const itemBar=items.some(it=>{
-    const itemOutlet=outlets.find(o=>String(o.id)===String(it.outletId||''));
-    return String(it.outletType||itemOutlet?.outletType||'').toLowerCase()==='bar' ||
-           String(it.outletName||itemOutlet?.name||'').toLowerCase().includes('bar') ||
-           String(it.id||'').toLowerCase().startsWith('bar_');
-  });
-  return String(sale.outletType||outlet?.outletType||'').toLowerCase()==='bar' ||
-         String(sale.outletName||outlet?.name||'').toLowerCase().includes('bar') || itemBar?'Bar Revenue':'Restaurant Revenue';
-}
-
 async function fnbVoidInvoice(saleId){
   /* Local rounding helper: this function lives in the main script, while the Stores module is an IIFE. */
   const round2=v=>{const n=Number(v);return Number.isFinite(n)?Math.round((n+Number.EPSILON)*100)/100:0;};
@@ -13487,10 +13462,10 @@ function refreshFNBTableService(){
  <div class="pos-special-remarks" style="margin-top:6px;font-size:12px;line-height:1.4">
   ${String(i.notes||i.specialInstructions||'').trim()?`<div style="color:#9a3412;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere">Special: ${escapeHtml(String(i.notes||i.specialInstructions||''))}</div>`:'<span style="color:#64748b">No special remarks</span>'}
   ${hasActionPermission('pos.edit_quantity')?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px"><button type="button" class="btn btn-secondary btn-small" onclick="signaturePOSEditLineRemark('${escapeHtml(String(i.id))}')">${String(i.notes||i.specialInstructions||'').trim()?'Edit Remark':'+ Remark'}</button><button type="button" class="btn btn-secondary btn-small" onclick="signaturePOSAddRemarkVariant('${escapeHtml(String(i.id))}')">+ Separate Item</button>${hasActionPermission('pos.discount')&&hasActionPermission('pos.add_items')?`<button type="button" class="btn btn-secondary btn-small" style="background:#dbeafe;color:#1e40af" onclick="signaturePOSModifyPrice('${escapeHtml(String(i.id))}')">Modify Price + Remark</button>`:''}</div>`:''}
- </div></div><div class="pos-qty-stepper"><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',-1)">−</button><b>${Number(i.qty||0)}</b><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',1)">+</button></div><strong class="pos-line-total">${posMoney(fnbLineTotal(i))}</strong></div>`).join(''):'<div class="pos-empty-lines">No items added yet. Choose menu items in the centre panel.</div>'}</div>
+ ${hasActionPermission('pos.void')?`<button type="button" class="btn btn-danger btn-small" style="margin-top:5px" onclick="signaturePOSItemWiseVoid('${escapeHtml(String(i.id))}')">Void Item / Qty</button>`:''}</div></div><div class="pos-qty-stepper"><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',-1)">−</button><b>${Number(i.qty||0)}</b><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',1)">+</button></div><strong class="pos-line-total">${posMoney(fnbLineTotal(i))}</strong></div>`).join(''):'<div class="pos-empty-lines">No items added yet. Choose menu items in the centre panel.</div>'}</div>
  <div class="pos-bill-summary">${signatureFNBBillRows(bill)}</div><div class="pos-bill-total"><span>BILL TOTAL</span><strong>${signatureFNBBillMoney(bill.total)}</strong></div>${signatureFNBBillNote(bill)?`<p class="pos-billing-note">${escapeHtml(signatureFNBBillNote(bill))}</p>`:""}
  <div class="pos-bill-actions">${hasActionPermission('pos.discount')?'<button class="btn pos-discount-btn" type="button" onclick="signaturePOSApplyDiscount()">Discount</button>':''}${hasActionPermission('pos.request_bill')?'<button class="btn pos-view-btn" type="button" onclick="printPOSInvoiceForActiveTable()">View Bill</button><button class="btn pos-print-btn" type="button" onclick="printFNBCheckToBOT()">Print Check / PDF</button>':''}${hasActionPermission('pos.kot')?'<button class="btn pos-kot-btn" type="button" onclick="sendFNBTableTickets()">KOT / BOT</button>':''}</div>
- <div class="pos-bill-actions">${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSSplitTable()">Split Table</button>':''}${hasActionPermission('pos.transfer_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSTransferTable()">Transfer Table</button>':''}${hasActionPermission('pos.merge_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSMergeTable()">Merge Table</button>':''}</div>
+ <div class="pos-bill-actions">${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSSplitTable()">Split Table</button>':''}${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" style="background:#dbeafe;color:#1e40af" onclick="signaturePOSSplitGuestChecks()">Split Guest Bills / PDF</button>':''}${hasActionPermission('pos.transfer_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSTransferTable()">Transfer Table</button>':''}${hasActionPermission('pos.merge_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSMergeTable()">Merge Table</button>':''}</div>
  ${hasActionPermission('pos.add_items')?'<button class="btn pos-save-btn" type="button" onclick="saveFNBTableDraft()">Save / Send Order</button>':''}
  <button class="btn pos-settle-btn" id="fnbPayCloseTable" type="button" onclick="settleFNBTable()" ${!canSettle||!t.items.length||signatureFNBSettlementFlights.has(String(currentPropertyId)+":"+String(t.id))?"disabled":""}>Pay &amp; Close Table</button>${!canSettle?'<p class="pos-billing-note">Close Table / Settle Bill permission is required for this action.</p>':""}<div class="pos-ticket-note">${['digital','invoice_only'].includes(signaturePrintRouteConfig().profile)?'Digital KOT/BOT: No printer needed to close. Use View Bill / PDF to share with guest; share kitchen/bar order screenshot manually. Unsaved quantities are recorded as NOT PRINTED at settlement.':'KOT / BOT sends only new quantities. Previously accepted tickets reuse their saved job ID on retry.'}</div><div id="fnbDirectPrintStatus" role="status" style="font-size:12px;padding:8px 0">${signaturePrintTableStatus(t)}</div><details class="pos-ticket-history"><summary>KOT / BOT History</summary>${hasActionPermission("pos.history")?fnbTicketHistoryHtml(t):'<div class="empty">KOT / BOT History access has not been assigned to this user.</div>'}</details>`;
  const hint=document.getElementById('posSelectionHint');if(hint)hint.textContent='Ordering on '+(t.name||('Table '+t.tableNo));
@@ -14122,7 +14097,7 @@ async function settleFNBTable(){
    const sale={id:saleId,invoiceNo,businessDate:bizDate,cashier:currentUser?.username||'',reservationId:method==='Room Charge'?guest.id:null,guestReservationId:guest?.id||null,date:localDateString(),dateTime:localDateTime(),
      items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name})),
      subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
-     currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
+     currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),itemVoidHistory:JSON.parse(JSON.stringify(order.itemVoidHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
    if(freeDetails){Object.assign(sale,{internalTransaction:true,internalTransactionType:method,internalValue:bill.subtotal,internalValueLKR:bill.subtotal,revenueAmount:0,mealPlan:freeDetails.mealPlan||null,mealSlot:freeDetails.mealSlot||null,mealPax:freeDetails.mealPax||null,entitlementDate:freeDetails.entitlementDate||null,internalReason:freeDetails.reason,internalReasonCategory:freeDetails.reasonCategory||null,approvalReference:freeDetails.approvalReference||null,approvedBy:freeDetails.approvedBy,approvalMode:method==='FOC'?'Assigned POS FOC Permission':null});}
    sales.push(sale);
    if(method==='Room Charge'){
@@ -14134,7 +14109,7 @@ async function settleFNBTable(){
    }else if(method!=='FOC'&&method!=='Included Meal'){
      payments.push({id:'p_'+saleId.slice(5),reservationId:null,guestReservationId:guest?.id||null,propertyId,date:localDateTime(),reference:invoiceNo,invoiceNo,saleId,businessDate:bizDate,type:'Restaurant',method,amount:bill.total,settlementAmountLKR:bill.total,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,status:'Received',receivedBy:currentUser?.username||'Restaurant',notes:'Table settlement — '+order.name});
    }
-   const closedTable={...order,items:[],status:'Available',printSessionId:'',closedPrintSessionId:order.printSessionId||'',kotNo:0,botNo:0,customerType:'Walk-In',guestId:'',guestName:'',paymentMethod:'Cash',posDiscountLKR:0,posDiscountReason:'',posDiscountBy:'',propertyId,lastSaleId:saleId,lastInvoiceNo:invoiceNo};
+   const closedTable={...order,items:[],itemVoidHistory:[],status:'Available',printSessionId:'',closedPrintSessionId:order.printSessionId||'',kotNo:0,botNo:0,customerType:'Walk-In',guestId:'',guestName:'',paymentMethod:'Cash',posDiscountLKR:0,posDiscountReason:'',posDiscountBy:'',propertyId,lastSaleId:saleId,lastInvoiceNo:invoiceNo};
    const tableIndex=fnbTables.findIndex(x=>String(x.id)===tableId);
    fnbTables[tableIndex]=closedTable;
    saveData();
@@ -32324,6 +32299,106 @@ function signatureBackFromPOSInvoices(){
   pos.classList.add('pos-table-first');
   pos.scrollIntoView({block:'start'});
 }
+</script>
+<!-- FIX66 TEST: scoped item-void and guest split-check tools. No payment/invoice/printing engine modified. -->
+<script id="signature-pos-item-void-split-check-fix66">
+(function(){
+ 'use strict';
+ window.signaturePOSItemWiseVoid=function(id){
+   if(!currentUser||!hasActionPermission('pos.void'))return alert('Void Orders / Cancel Printed Items permission is required.');
+   const t=fnbTableById(activeFNBTableId);
+   if(!t||t.status!=='Open')return alert('Select an open table first.');
+   const line=(t.items||[]).find(x=>String(x.id)===String(id));
+   if(!line)return alert('Item no longer exists in this table. Refresh the table.');
+   if(signatureHasPendingTablePrint(id)||signatureHasPendingTablePrint(null))return alert('A KOT/BOT print is pending. Resolve the saved ticket before voiding.');
+   const quantity=Number(line.qty||0),sentQty=Number(line.sentQty||0);
+   if(!Number.isSafeInteger(quantity)||quantity<1)return alert('Invalid order quantity; cannot void.');
+   const raw=prompt('ITEM-WISE VOID — '+line.name+'\nQuantity on table: '+quantity+'\nAlready sent to KOT/BOT: '+sentQty+'\n\nEnter quantity to VOID:','1');
+   if(raw===null)return;
+   const n=Number(String(raw).trim());
+   if(!Number.isSafeInteger(n)||n<1||n>quantity)return alert('Void quantity must be a whole number between 1 and '+quantity+'.');
+   const reason=prompt('Mandatory void reason for '+n+' × '+line.name+':','');
+   if(reason===null)return;
+   if(!String(reason).trim())return alert('Void reason is required.');
+   const affectedPrinted=Math.max(0,sentQty-Math.max(0,quantity-n));
+   if(!confirm('Void '+n+' × '+line.name+'?\nReason: '+reason.trim()+'\nPrinted quantities affected: '+affectedPrinted+'\n\nIMPORTANT: This records an item cancellation in PMS. It DOES NOT send a cancellation to the physical kitchen/bar printer. Notify kitchen/bar manually before continuing.'))return;
+   // Preserve historical KOT/BOT tickets (immutable). Deduct printed outstanding only where necessary.
+   const before=JSON.parse(JSON.stringify(t));
+   try{
+     line.qty=quantity-n;
+     line.sentQty=Math.min(Math.max(0,sentQty),line.qty);
+     if(line.qty===0)t.items=t.items.filter(x=>String(x.id)!==String(id));
+     t.itemVoidHistory=Array.isArray(t.itemVoidHistory)?t.itemVoidHistory:[];
+     t.itemVoidHistory.push({id:'itemvoid_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),itemId:String(id),itemName:String(line.name),qty:n,printedQtyAffected:affectedPrinted,unitPrice:Number(line.price||0),reason:String(reason).trim(),by:String(currentUser.username||''),at:localDateTime(),propertyId:String(currentPropertyId),tableId:String(t.id),requiresKitchenNotice:affectedPrinted>0});
+     if(Number(t.posDiscountLKR||0)>0){
+       const rate=Number(posRate()),total=Math.round(t.items.reduce((a,x)=>a+Number(x.price||0)*Number(x.qty||0),0)*rate*100)/100;
+       if(Number(t.posDiscountLKR)>total){
+         t.posDiscountLKR=total;
+         t.posDiscountReason=String(t.posDiscountReason||'')+' [Auto capped after item void]';
+       }
+     }
+     posOrder=t.items.map(x=>({...x}));
+     saveFNBTableData();renderPOSOrder();refreshFNBTableService();
+     if(typeof logAudit==='function')logAudit('POS_ITEM_VOID',t.id,'Item-wise void '+n+' x '+line.name+'; reason: '+reason.trim()+'; printed affected: '+affectedPrinted,currentPropertyId);
+     alert('Void recorded on open table. '+(affectedPrinted?'CONTACT KITCHEN / BAR NOW: '+affectedPrinted+' printed quantity cancelled.':'Unsent quantity removed.')+'\nNo payment or refund was created.');
+   }catch(e){
+     const index=fnbTables.findIndex(x=>String(x.id)===String(t.id));
+     if(index>=0)fnbTables[index]=before;
+     posOrder=before.items.map(x=>({...x}));
+     try{saveFNBTableData();renderPOSOrder();refreshFNBTableService();}catch(_){}
+     alert('Item void could not be saved: '+(e.message||e));
+   }
+ };
+ function money(c){return 'LKR '+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+ function escape(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+ window.signaturePOSSplitGuestChecks=function(){
+   if(!currentUser||!hasActionPermission('pos.split_table')||!hasActionPermission('pos.request_bill'))return alert('Split Tables and Request / Print Final Bill permissions are required.');
+   const t=fnbTableById(activeFNBTableId);
+   if(!t||t.status!=='Open'||!Array.isArray(t.items)||!t.items.length)return alert('Select an open table with items first.');
+   if(signatureHasPendingTablePrint(null))return alert('Resolve pending print jobs before splitting guest checks.');
+   const countText=prompt('How many separate GUEST CHECKS? (2–12)\nThese are unpaid pro-forma checks, NOT final tax invoices.','2');
+   if(countText===null)return;
+   const count=Number(countText);
+   if(!Number.isSafeInteger(count)||count<2||count>12)return alert('Choose 2 to 12 bills.');
+   const rate=Number(posRate());if(!(rate>0))return alert('Invalid posting rate.');
+   const groups=Array.from({length:count},(_,i)=>({label:'Guest '+(i+1),lines:[],subtotal:0}));
+   for(const item of t.items){
+     const qty=Number(item.qty||0);
+     if(!Number.isSafeInteger(qty)||qty<1)return alert('Split checks support whole-number quantities only.');
+     let remaining=qty;
+     for(let i=0;i<count-1;i++){
+       const raw=prompt(item.name+' (available '+remaining+' of '+qty+')\nHow many for Guest '+(i+1)+'?','0');
+       if(raw===null)return;
+       const n=Number(String(raw).trim());
+       if(!Number.isSafeInteger(n)||n<0||n>remaining)return alert('Invalid quantity. Nothing was changed.');
+       if(n){const cents=Math.round(Number(item.price||0)*n*rate*100);groups[i].lines.push({name:item.name,qty:n,cents});groups[i].subtotal+=cents;}
+       remaining-=n;
+     }
+     if(remaining){const cents=Math.round(Number(item.price||0)*remaining*rate*100);groups[count-1].lines.push({name:item.name,qty:remaining,cents});groups[count-1].subtotal+=cents;}
+   }
+   let full;
+   try{full=signatureFNBTableBill(t,'Cash');}catch(e){return alert(e.message);}
+   const fullSub=Math.round(Number(full.subtotal)*100),expected=groups.reduce((a,b)=>a+b.subtotal,0);
+   if(expected!==fullSub)return alert('Split totals do not match the table subtotal. No changes made.');
+   const assign=(field,cents)=>{
+     let allocated=0;
+     groups.forEach((g,i)=>{const val=i===groups.length-1?cents-allocated:(fullSub?Math.round(cents*g.subtotal/fullSub):0);g[field]=val;allocated+=val;});
+   };
+   assign('discount',Math.round(full.discount*100));assign('service',Math.round(full.serviceCharge*100));assign('vat',Math.round(full.tax*100));
+   const html=groups.map((g,i)=>{
+     const total=g.subtotal-g.discount+g.service+g.vat;
+     return '<section style="page-break-after:always;max-width:560px;margin:0 auto 35px;padding:18px;border:1px solid #ddd;font:14px Arial">'+
+       '<h2 style="text-align:center">'+escape(getCurrentPOSOutlet()?.name||'Restaurant')+'</h2><h3 style="text-align:center">GUEST CHECK — UNPAID / NOT TAX INVOICE</h3>'+
+       '<p>Table: '+escape(t.name||t.tableNo)+' · '+escape(g.label)+' of '+count+'</p><p>Date: '+escape(localDateTime())+'</p><hr/>'+
+       g.lines.map(x=>'<p>'+escape(x.name)+' × '+x.qty+' <span style="float:right">'+money(x.cents)+'</span></p>').join('')+
+       '<hr/><p>Subtotal <span style="float:right">'+money(g.subtotal)+'</span></p><p>Discount <span style="float:right">-'+money(g.discount)+'</span></p><p>Service Charge <span style="float:right">'+money(g.service)+'</span></p><p>VAT <span style="float:right">'+money(g.vat)+'</span></p><h3>Total <span style="float:right">'+money(total)+'</span></h3><p style="font-size:11px">Pro-forma allocation only. Payments and legal invoices must be processed via approved PMS settlement. KOT/BOT are not reprinted.</p></section>';
+   }).join('');
+   if(!confirm('Created '+count+' guest check previews. Total: '+money(Math.round(full.total*100))+'\n\nOpen printable checks?\nNO table/order/payment changes will be saved.'))return;
+   const w=window.open('','_blank');if(!w)return alert('Allow pop-ups to open printable guest checks.');
+   w.document.open();w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Split Guest Checks — '+escape(t.name||'Table')+'</title><style>@media print{button{display:none}section:last-of-type{page-break-after:auto!important}}</style></head><body><button onclick="window.print()">Print / Save PDF</button>'+html+'</body></html>');w.document.close();
+   try{logAudit('POS_SPLIT_CHECK_PREVIEW',t.id,'Generated '+count+' unpaid split guest checks for '+(t.name||t.id),currentPropertyId);}catch(e){}
+ };
+})();
 </script>
 </body>
 </html>
