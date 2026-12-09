@@ -13465,7 +13465,7 @@ function refreshFNBTableService(){
  ${hasActionPermission('pos.void')?`<button type="button" class="btn btn-danger btn-small" style="margin-top:5px" onclick="signaturePOSItemWiseVoid('${escapeHtml(String(i.id))}')">Void Item / Qty</button>`:''}</div></div><div class="pos-qty-stepper"><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',-1)">−</button><b>${Number(i.qty||0)}</b><button type="button" ${!hasActionPermission('pos.edit_quantity')?'disabled':''} onclick="changePOSQty('${escapeHtml(String(i.id))}',1)">+</button></div><strong class="pos-line-total">${posMoney(fnbLineTotal(i))}</strong></div>`).join(''):'<div class="pos-empty-lines">No items added yet. Choose menu items in the centre panel.</div>'}</div>
  <div class="pos-bill-summary">${signatureFNBBillRows(bill)}</div><div class="pos-bill-total"><span>BILL TOTAL</span><strong>${signatureFNBBillMoney(bill.total)}</strong></div>${signatureFNBBillNote(bill)?`<p class="pos-billing-note">${escapeHtml(signatureFNBBillNote(bill))}</p>`:""}
  <div class="pos-bill-actions">${hasActionPermission('pos.discount')?'<button class="btn pos-discount-btn" type="button" onclick="signaturePOSApplyDiscount()">Discount</button>':''}${hasActionPermission('pos.request_bill')?'<button class="btn pos-view-btn" type="button" onclick="printPOSInvoiceForActiveTable()">View Bill</button><button class="btn pos-print-btn" type="button" onclick="printFNBCheckToBOT()">Print Check / PDF</button>':''}${hasActionPermission('pos.kot')?'<button class="btn pos-kot-btn" type="button" onclick="sendFNBTableTickets()">KOT / BOT</button>':''}</div>
- <div class="pos-bill-actions">${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSSplitTable()">Split Table</button>':''}${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" style="background:#dbeafe;color:#1e40af" onclick="signaturePOSSplitGuestChecks()">Split Guest Bills / PDF</button>':''}${hasActionPermission('pos.transfer_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSTransferTable()">Transfer Table</button>':''}${hasActionPermission('pos.merge_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSMergeTable()">Merge Table</button>':''}</div>
+ <div class="pos-bill-actions">${hasActionPermission('pos.void')&&typeof signaturePOSPendingCancellations==='function'&&signaturePOSPendingCancellations(t.id).length?'<button class="btn btn-danger btn-small" type="button" onclick="signaturePOSCancellationQueuePrompt()">Cancellation Print Pending ('+signaturePOSPendingCancellations(t.id).length+')</button>':''}${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSSplitTable()">Split Table</button>':''}${hasActionPermission('pos.split_table')?'<button class="btn btn-secondary btn-small" style="background:#dbeafe;color:#1e40af" onclick="signaturePOSSplitGuestChecks()">Split Guest Bills / PDF</button>':''}${hasActionPermission('pos.transfer_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSTransferTable()">Transfer Table</button>':''}${hasActionPermission('pos.merge_table')?'<button class="btn btn-secondary btn-small" onclick="signaturePOSMergeTable()">Merge Table</button>':''}</div>
  ${hasActionPermission('pos.add_items')?'<button class="btn pos-save-btn" type="button" onclick="saveFNBTableDraft()">Save / Send Order</button>':''}
  <button class="btn pos-settle-btn" id="fnbPayCloseTable" type="button" onclick="settleFNBTable()" ${!canSettle||!t.items.length||signatureFNBSettlementFlights.has(String(currentPropertyId)+":"+String(t.id))?"disabled":""}>Pay &amp; Close Table</button>${!canSettle?'<p class="pos-billing-note">Close Table / Settle Bill permission is required for this action.</p>':""}<div class="pos-ticket-note">${['digital','invoice_only'].includes(signaturePrintRouteConfig().profile)?'Digital KOT/BOT: No printer needed to close. Use View Bill / PDF to share with guest; share kitchen/bar order screenshot manually. Unsaved quantities are recorded as NOT PRINTED at settlement.':'KOT / BOT sends only new quantities. Previously accepted tickets reuse their saved job ID on retry.'}</div><div id="fnbDirectPrintStatus" role="status" style="font-size:12px;padding:8px 0">${signaturePrintTableStatus(t)}</div><details class="pos-ticket-history"><summary>KOT / BOT History</summary>${hasActionPermission("pos.history")?fnbTicketHistoryHtml(t):'<div class="empty">KOT / BOT History access has not been assigned to this user.</div>'}</details>`;
  const hint=document.getElementById('posSelectionHint');if(hint)hint.textContent='Ordering on '+(t.name||('Table '+t.tableNo));
@@ -20948,6 +20948,7 @@ function ensurePage(){
   +'<div class="section-header"><div><h3>Food Cost Report</h3><div style="font-size:12px;color:#6b7280">Cost of sales from recipes vs restaurant revenue, plus wastage and stock take variances.</div></div><div class="toolbar"><button class="btn btn-secondary" onclick="stPrintFoodCost()">Print Report</button></div></div>'
   +'<div class="toolbar" style="margin-bottom:10px"><label style="font-size:12px">From <input id="stFcFrom" type="date" onchange="stRenderFoodCost()"/></label><label style="font-size:12px">To <input id="stFcTo" type="date" onchange="stRenderFoodCost()"/></label></div>'
   +'<div class="grid-4" id="stFcKpis" style="margin-bottom:12px"></div>'
+  +'<div id="stFcDiagnostics" class="card" style="padding:12px;margin-bottom:12px;font-size:12px"></div>'
   +'<h4 style="margin:14px 0 6px">Sales by Menu Item</h4><div class="table-wrap"><table><thead><tr><th>Menu Item</th><th style="text-align:right">Qty Sold</th><th style="text-align:right">Revenue</th><th style="text-align:right">Cost of Sales</th><th style="text-align:right">Food Cost %</th><th style="text-align:right">Gross Profit</th></tr></thead><tbody id="stFcItems"></tbody></table></div>'
   +'<h4 style="margin:18px 0 6px">Stock Statement (usage by article)</h4><div class="table-wrap"><table><thead><tr><th>Article</th><th>Unit</th><th style="text-align:right">Opening</th><th style="text-align:right">Received / Opening</th><th style="text-align:right">Sold (recipe)</th><th style="text-align:right">Issued</th><th style="text-align:right">Wastage</th><th style="text-align:right">Count Adj.</th><th style="text-align:right">Closing</th><th style="text-align:right">Closing Value</th></tr></thead><tbody id="stFcStatement"></tbody></table></div>'
   +'</div>'
@@ -21443,14 +21444,34 @@ function fnbReportSaleIsVoided(s,mv){
   });
 }
 function foodCostData(from,to){
-  const rate=fx(),recs=recipes(),items={};
+  const recs=recipes(),items={};
+  // FIX68: POS table settlements persist item.price in LKR. Never apply
+  // the current property's foreign-exchange rate to an already-LKR sale.
+  // Legacy foreign-currency sales use THEIR OWN captured booking rate.
+  const lineRevenueLKR=(sale,item)=>{
+    const qty=num(item.qty);
+    if(Number.isFinite(Number(item.lineTotalLKR)) && item.lineTotalLKR!==null && item.lineTotalLKR!==undefined && item.lineTotalLKR!=='')
+      return num(item.lineTotalLKR);
+    const saleCurrency=String(sale.currency||'').toUpperCase();
+    const baseCurrency=String(sale.baseCurrency||'LKR').toUpperCase();
+    const unitPrice=num(item.price);
+    if(saleCurrency==='LKR'||sale.billingModel==='table-lkr-v1'||sale.taxBreakdown?.calculationCurrency==='LKR')
+      return unitPrice*qty;
+    // Older POS sales can be denominated in a foreign guest currency.
+    if(saleCurrency && saleCurrency!==baseCurrency){
+      const bookingRate=num(sale.postingRateAtBooking);
+      return unitPrice*qty*(bookingRate>0?bookingRate:1);
+    }
+    // No currency metadata: do not silently multiply by today's FX rate.
+    return unitPrice*qty;
+  };
   const mv=mine(rd(K.mv));
   (sales||[]).forEach(s=>{
     const d=String(s.businessDate||s.date||'').slice(0,10);if(d<from||d>to)return;
     if(fnbReportSaleIsVoided(s,mv))return;
     (s.items||[]).forEach(it=>{
       const k=rkey(s.outletId,it.id),o=items[k]||(items[k]={key:k,name:it.name,qty:0,rev:0,cost:0});
-      o.qty+=num(it.qty);o.rev+=num(it.price)*num(it.qty)*rate;
+      o.qty+=num(it.qty);o.rev+=lineRevenueLKR(s,it);
     });
   });
   mv.forEach(m=>{
@@ -21459,10 +21480,31 @@ function foodCostData(from,to){
     if(sale&&fnbReportSaleIsVoided(sale,mv))return;
     const o=items[rkey(m.outletId,m.menuItemId)];if(o)o.cost+=-m.value;
   });
+  // FIX69: Audit missing/partial recipe costing without fabricating stock movements.
+  // A zero-cost menu item may be non-food, lack a recipe, or have a recipe
+  // whose stock consumption did not post; these require different follow-up.
+  const allMenu=menuItems();
+  const diagnostics=[];
+  Object.values(items).forEach(o=>{
+    const split=String(o.key).split('|');
+    const outletId=split[0],itemId=split.slice(1).join('|');
+    const matched=allMenu.find(i=>String(i.outletId)===outletId&&String(i.id)===itemId)
+      ||allMenu.find(i=>String(i.id)===itemId&&String(i.name)===String(o.name));
+    const candidate={id:itemId,outletId,name:o.name};
+    const rc=findRecipeForMenuItem(matched||candidate);
+    const cat=String(matched?.category||'');
+    const nonFood=/laundry|service|other charge|transport|transfer|room charge/i.test(cat+' '+o.name);
+    if(o.cost<=0.005){
+      const reason=nonFood?'Non-food / service item (review classification)':
+        !rc?'No recipe mapped':rc.active===false?'Recipe inactive':
+        !(rc.ingredients||[]).length?'Recipe has no ingredients':'Recipe exists; no POS stock consumption movement found';
+      diagnostics.push({name:o.name,qty:o.qty,rev:o.rev,reason,key:o.key});
+    }
+  });
   const list=Object.values(items).sort((a,b)=>b.rev-a.rev);
   const rev=list.reduce((s,o)=>s+o.rev,0),costed=list.filter(o=>o.cost>0),costedRev=costed.reduce((s,o)=>s+o.rev,0),cogs=list.reduce((s,o)=>s+o.cost,0);
   const inP=t=>mv.filter(m=>m.type===t&&m.date>=from&&m.date<=to).reduce((s,m)=>s-m.value,0);
-  return {list,rev,costedRev,uncostedRev:rev-costedRev,cogs,pct:costedRev>0?cogs/costedRev*100:NaN,wastage:inP('wastage'),issues:inP('issue'),adjust:inP('adjust'),recs};
+  return {list,rev,costedRev,uncostedRev:rev-costedRev,cogs,pct:costedRev>0?cogs/costedRev*100:NaN,wastage:inP('wastage'),issues:inP('issue'),adjust:inP('adjust'),recs,diagnostics,posRecipeUsage:inP('sale'),posSaleMovementCount:mv.filter(m=>m.type==='sale'&&m.date>=from&&m.date<=to).length};
 }
 function statement(from,to){
   const A=allArts(),ev=ledger(),rows={};
@@ -21492,6 +21534,19 @@ window.stRenderFoodCost=function(){
    +card('Cost of Sales (recipes)',bm(d.cogs))
    +card('Food Cost %',Number.isFinite(d.pct)?d.pct.toFixed(1)+'%':'—','Target '+S.targetFoodCostPct+'% · on costed items')
    +card('Wastage + Count Variance',bm(d.wastage+d.adjust),'Wastage '+bm(d.wastage)+' · Count adj. '+bm(d.adjust));
+  const diag=byId('stFcDiagnostics');
+  if(diag){
+    const alerts=d.diagnostics.filter(x=>!x.reason.startsWith('Non-food'));
+    diag.innerHTML='<strong>FIX69 — Costing / Stock Reconciliation</strong>'
+     +'<div style="margin-top:6px">POS recipe stock consumption: <strong>'+bm(d.posRecipeUsage)+'</strong> ('+d.posSaleMovementCount+' movement rows). '
+     +'Manual stock issues: <strong>'+bm(d.issues)+'</strong>. These are separate categories; zero manual issues does not mean POS recipes were not consumed.</div>'
+     +'<div style="margin-top:5px">Revenue without posted recipe cost: <strong>'+bm(d.uncostedRev)+'</strong>. '
+     +'<strong>'+alerts.length+'</strong> menu item group(s) need recipe/stock review. No inventory or historic invoice data has been changed.</div>'
+     +(d.diagnostics.length?'<details style="margin-top:8px"><summary style="cursor:pointer">View all '+d.diagnostics.length+' zero-cost item group(s)</summary>'
+       +'<div class="table-wrap"><table><thead><tr><th>Menu item</th><th>Reason</th><th style="text-align:right">Qty</th><th style="text-align:right">Revenue</th></tr></thead><tbody>'
+       +d.diagnostics.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.reason)+'</td><td style="text-align:right">'+fq(x.qty)+'</td><td style="text-align:right">'+bm(x.rev)+'</td></tr>').join('')
+       +'</tbody></table></div></details>':'<div style="margin-top:6px">All sold item groups have recorded recipe cost.</div>');
+  }
   byId('stFcItems').innerHTML=d.list.length?d.list.map(o=>'<tr><td>'+esc(o.name)+(o.cost>0?'':' <span class="badge badge-red">No recipe cost</span>')+'</td><td style="text-align:right">'+fq(o.qty)+'</td><td style="text-align:right">'+bm(o.rev)+'</td><td style="text-align:right">'+(o.cost>0?bm(o.cost):'—')+'</td><td style="text-align:right">'+(o.cost>0&&o.rev>0?pctBadge(o.cost/o.rev*100,S.targetFoodCostPct):'—')+'</td><td style="text-align:right">'+(o.cost>0?bm(o.rev-o.cost):'—')+'</td></tr>').join('')+'<tr style="font-weight:700;border-top:2px solid #17251d"><td>Total</td><td></td><td style="text-align:right">'+bm(d.rev)+'</td><td style="text-align:right">'+bm(d.cogs)+'</td><td style="text-align:right">'+(Number.isFinite(d.pct)?d.pct.toFixed(1)+'%':'—')+'</td><td style="text-align:right">'+bm(d.rev-d.cogs)+'</td></tr>':'<tr><td colspan="6" class="empty">No restaurant sales in this period.</td></tr>';
   const st=statement(from,to);
   byId('stFcStatement').innerHTML=st.length?st.map(r=>'<tr><td>'+esc(r.a.name)+'</td><td>'+esc(r.a.unit||'')+'</td><td style="text-align:right">'+fq(r.open)+'</td><td style="text-align:right">'+fq(r.recv)+'</td><td style="text-align:right">'+fq(r.sold)+'</td><td style="text-align:right">'+fq(r.issued)+'</td><td style="text-align:right">'+fq(r.waste)+'</td><td style="text-align:right">'+(r.adj>0?'+':'')+fq(r.adj)+'</td><td style="text-align:right"><strong>'+fq(r.close)+'</strong></td><td style="text-align:right">'+bm(r.value)+'</td></tr>').join(''):'<tr><td colspan="10" class="empty">No stock activity in this period.</td></tr>';
@@ -21580,6 +21635,9 @@ window.stPrintFoodCost=function(){
   const from=val('stFcFrom')||'0000-00-00',to=val('stFcTo')||'9999-99-99',S=sset(),d=foodCostData(from,to);
   printDoc('Food Cost Report — '+from+' to '+to,
    '<table><tbody><tr><th>Restaurant revenue</th><td class="r">'+bm(d.rev)+'</td><th>Cost of sales</th><td class="r">'+bm(d.cogs)+'</td></tr><tr><th>Food cost % (costed items)</th><td class="r">'+(Number.isFinite(d.pct)?d.pct.toFixed(1)+'%':'—')+'</td><th>Target</th><td class="r">'+S.targetFoodCostPct+'%</td></tr><tr><th>Wastage</th><td class="r">'+bm(d.wastage)+'</td><th>Stock take variance</th><td class="r">'+bm(d.adjust)+'</td></tr><tr><th>Revenue without recipe cost</th><td class="r">'+bm(d.uncostedRev)+'</td><th>Stock issues</th><td class="r">'+bm(d.issues)+'</td></tr></tbody></table>'
+   +'<p><strong>POS recipe stock consumption:</strong> '+bm(d.posRecipeUsage)+' ('+d.posSaleMovementCount+' stock movement rows). <strong>Manual stock issues:</strong> '+bm(d.issues)+'. The manual issues figure excludes POS recipe sales.</p>'
+   +'<p><strong>Missing recipe / costing review:</strong> '+d.diagnostics.length+' zero-cost menu item groups. This report does not invent costs or backdate stock movements.</p>'
+   +(d.diagnostics.length?'<table><thead><tr><th>Uncosted item</th><th>Reason</th><th class="r">Revenue</th></tr></thead><tbody>'+d.diagnostics.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.reason)+'</td><td class="r">'+bm(x.rev)+'</td></tr>').join('')+'</tbody></table>':'')
    +'<table><thead><tr><th>Menu item</th><th class="r">Qty</th><th class="r">Revenue</th><th class="r">Cost</th><th class="r">Food cost %</th><th class="r">Gross profit</th></tr></thead><tbody>'
    +d.list.map(o=>'<tr><td>'+esc(o.name)+'</td><td class="r">'+fq(o.qty)+'</td><td class="r">'+bm(o.rev)+'</td><td class="r">'+(o.cost>0?bm(o.cost):'—')+'</td><td class="r">'+(o.cost>0&&o.rev>0?(o.cost/o.rev*100).toFixed(1)+'%':'—')+'</td><td class="r">'+(o.cost>0?bm(o.rev-o.cost):'—')+'</td></tr>').join('')+'</tbody></table>');
 };
@@ -32300,10 +32358,77 @@ function signatureBackFromPOSInvoices(){
   pos.scrollIntoView({block:'start'});
 }
 </script>
-<!-- FIX66 TEST: scoped item-void and guest split-check tools. No payment/invoice/printing engine modified. -->
+<!-- FIX67 TEST: POS printed-item cancellation tickets routed through existing local print service. -->
 <script id="signature-pos-item-void-split-check-fix66">
 (function(){
  'use strict';
+ const cancellationFlights=new Set();
+ function cancelKey(propertyId){return 'signature_pos_cancel_outbox_fix67_'+String(propertyId);}
+ function cancelRead(propertyId){
+   const raw=localStorage.getItem(cancelKey(propertyId));
+   if(!raw)return [];
+   const rows=JSON.parse(raw);
+   if(!Array.isArray(rows))throw Error('Saved cancellation print queue is invalid; do not clear browser data.');
+   return rows;
+ }
+ function cancelSave(propertyId,rows){localStorage.setItem(cancelKey(propertyId),JSON.stringify(rows));}
+ function cancelStateLabel(job){return job.state==='spooled'?'Accepted by Windows queue':job.state==='uncertain'?'UNCONFIRMED - investigate before retry':'PENDING - manual retry required';}
+ window.signaturePOSPendingCancellations=function(tableId){
+   const propertyId=String(currentPropertyId||'');
+   try{return cancelRead(propertyId).filter(j=>String(j.tableId)===String(tableId)&&j.state!=='spooled');}
+   catch(e){return [{state:'uncertain',payload:{ticketNo:'QUEUE ERROR'},error:e.message}];}
+ };
+ window.signaturePOSRetryCancellation=async function(jobId){
+   if(!currentUser||!hasActionPermission('pos.void'))return alert('Void Orders permission required.');
+   const propertyId=String(currentPropertyId||'');
+   let jobs;
+   try{jobs=cancelRead(propertyId);}catch(e){return alert(e.message);}
+   const job=jobs.find(x=>x.payload?.jobId===jobId);
+   if(!job)return alert('Cancellation job not found on this computer. Do not create a duplicate.');
+   if(job.state==='spooled')return alert('Already accepted by the Windows print queue. Check the printed ticket.');
+   if(job.state==='uncertain')return alert('Delivery uncertain for '+job.payload.ticketNo+'. Check Windows queue and actual paper, and resolve the service job ID before attempting to print again. ID: '+jobId);
+   if(cancellationFlights.has(jobId))return;
+   if(!localStorage.getItem(signaturePrintStorageKey('key',propertyId)))return alert('Cancellation saved, but printer not connected. Pair this computer first, then retry from the table.');
+   cancellationFlights.add(jobId);
+   try{
+     const res=await signatureLocalPrintRequest('/api/v1/print',job.payload,{propertyId});
+     if(res.jobId!==jobId||res.status!=='spooled')throw Error('Print acceptance was not confirmed.');
+     job.state='spooled';job.result=res;job.error='';
+     cancelSave(propertyId,jobs);
+     alert(job.payload.ticketNo+' accepted by Windows '+(res.printerName||job.payload.station)+' queue. Check physical paper.');
+   }catch(e){
+     job.state=(e.httpStatus===422||e.httpStatus===401||e.httpStatus===403||e.httpStatus===404)?'pending':'uncertain';
+     job.error=String(e.message||e);cancelSave(propertyId,jobs);
+     alert('CANCELLATION PRINT NOT CONFIRMED. Notify kitchen/bar manually.\n'+job.payload.ticketNo+'\nJob ID: '+jobId+'\n'+job.error+'\n'+(job.state==='uncertain'?'Check Windows queue/paper BEFORE retrying.':'Correct connection/configuration, then retry from table.'));
+   }finally{cancellationFlights.delete(jobId);if(String(activeFNBTableId)===String(job.tableId))refreshFNBTableService();}
+ };
+ window.signaturePOSCancellationQueuePrompt=function(){
+   if(!currentUser||!hasActionPermission('pos.void'))return alert('Void Orders permission required.');
+   let jobs;try{jobs=signaturePOSPendingCancellations(activeFNBTableId);}catch(e){return alert(e.message);}
+   if(!jobs.length)return alert('No pending cancellation tickets for this table on this cashier computer.');
+   const lines=jobs.map((j,i)=>(i+1)+'. '+j.payload.ticketNo+' - '+cancelStateLabel(j)+(j.error?' ('+j.error+')':''));
+   const reply=prompt('Cancellation queue for this table\n'+lines.join('\n')+'\n\nEnter job number to retry. An UNCERTAIN job must be resolved using Windows/service job status first.','1');
+   if(reply===null)return;
+   const idx=Number(reply)-1;
+   if(!Number.isInteger(idx)||idx<0||idx>=jobs.length)return alert('Invalid number.');
+   window.signaturePOSRetryCancellation(jobs[idx].payload.jobId);
+ };
+ function cancellationJob(propertyId,table,line,n,printedQty,reason,recordId){
+   const station=fnbIsBarItem(line)?'BOT':'KOT';
+   const physical=signatureKOTBOTPhysicalQueue(station);
+   if(!physical)return null; // Digital/invoice-only mode: explicit manual notification.
+   const cfg=settings?.hardwarePrinters||{};
+   const id=signaturePrintNewId();
+   const note='CANCEL '+printedQty+' x '+String(line.name||'Item')+' | REASON: '+reason+' | VOID BY: '+String(currentUser.username||'User')+' | '+localDateTime();
+   return {recordId,tableId:String(table.id),state:'pending',logicalStation:station,createdAt:new Date().toISOString(),payload:{
+     jobId:id,propertyId,station:physical,ticketNo:'CANCEL-'+station+'-'+String(table.tableNo)+'-'+id.slice(0,8).toUpperCase(),
+     tableName:String(table.name||'Table '+table.tableNo),pax:Math.max(1,Number(table.pax||1)),
+     guestName:String(table.guestName||'Walk-In'),time:localDateTime(),
+     outletName:String(getCurrentPOSOutlet()?.name||settings?.property||'Restaurant'),
+     paperWidth:Number(cfg.paperWidth)===58?58:80,
+     items:[{id:String(line.id),name:'*** CANCEL / VOID *** '+String(line.name||'Item'),qty:printedQty,notes:note}]
+   }};
+ }
  window.signaturePOSItemWiseVoid=function(id){
    if(!currentUser||!hasActionPermission('pos.void'))return alert('Void Orders / Cancel Printed Items permission is required.');
    const t=fnbTableById(activeFNBTableId);
@@ -32321,7 +32446,8 @@ function signatureBackFromPOSInvoices(){
    if(reason===null)return;
    if(!String(reason).trim())return alert('Void reason is required.');
    const affectedPrinted=Math.max(0,sentQty-Math.max(0,quantity-n));
-   if(!confirm('Void '+n+' × '+line.name+'?\nReason: '+reason.trim()+'\nPrinted quantities affected: '+affectedPrinted+'\n\nIMPORTANT: This records an item cancellation in PMS. It DOES NOT send a cancellation to the physical kitchen/bar printer. Notify kitchen/bar manually before continuing.'))return;
+   const route=signaturePrintRouteConfig().profile;
+   if(!confirm('Void '+n+' × '+line.name+'?\nReason: '+reason.trim()+'\nPreviously printed quantity to cancel: '+affectedPrinted+'\n\n'+(affectedPrinted&&route!=='digital'&&route!=='invoice_only'?'A separate cancellation ticket will be submitted to the assigned printer. Check physical paper.':'No automatic physical cancellation ticket in this mode. Inform kitchen/bar manually.')))return;
    // Preserve historical KOT/BOT tickets (immutable). Deduct printed outstanding only where necessary.
    const before=JSON.parse(JSON.stringify(t));
    try{
@@ -32329,7 +32455,11 @@ function signatureBackFromPOSInvoices(){
      line.sentQty=Math.min(Math.max(0,sentQty),line.qty);
      if(line.qty===0)t.items=t.items.filter(x=>String(x.id)!==String(id));
      t.itemVoidHistory=Array.isArray(t.itemVoidHistory)?t.itemVoidHistory:[];
-     t.itemVoidHistory.push({id:'itemvoid_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),itemId:String(id),itemName:String(line.name),qty:n,printedQtyAffected:affectedPrinted,unitPrice:Number(line.price||0),reason:String(reason).trim(),by:String(currentUser.username||''),at:localDateTime(),propertyId:String(currentPropertyId),tableId:String(t.id),requiresKitchenNotice:affectedPrinted>0});
+     const voidId='itemvoid_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+     const propertyId=String(currentPropertyId);
+     const job=affectedPrinted>0?cancellationJob(propertyId,t,line,n,affectedPrinted,String(reason).trim(),voidId):null;
+     if(job){const queue=cancelRead(propertyId);queue.push(job);cancelSave(propertyId,queue);}
+     t.itemVoidHistory.push({id:voidId,itemId:String(id),itemName:String(line.name),qty:n,printedQtyAffected:affectedPrinted,unitPrice:Number(line.price||0),reason:String(reason).trim(),by:String(currentUser.username||''),at:localDateTime(),propertyId:String(currentPropertyId),tableId:String(t.id),requiresKitchenNotice:affectedPrinted>0,cancellationJobId:job?.payload?.jobId||null,cancellationTicketNo:job?.payload?.ticketNo||null});
      if(Number(t.posDiscountLKR||0)>0){
        const rate=Number(posRate()),total=Math.round(t.items.reduce((a,x)=>a+Number(x.price||0)*Number(x.qty||0),0)*rate*100)/100;
        if(Number(t.posDiscountLKR)>total){
@@ -32340,8 +32470,12 @@ function signatureBackFromPOSInvoices(){
      posOrder=t.items.map(x=>({...x}));
      saveFNBTableData();renderPOSOrder();refreshFNBTableService();
      if(typeof logAudit==='function')logAudit('POS_ITEM_VOID',t.id,'Item-wise void '+n+' x '+line.name+'; reason: '+reason.trim()+'; printed affected: '+affectedPrinted,currentPropertyId);
-     alert('Void recorded on open table. '+(affectedPrinted?'CONTACT KITCHEN / BAR NOW: '+affectedPrinted+' printed quantity cancelled.':'Unsent quantity removed.')+'\nNo payment or refund was created.');
+     if(job){
+       alert('Item void saved. Sending '+job.payload.ticketNo+' to '+job.payload.station+'. Keep the kitchen/bar informed until physical paper is confirmed.');
+       window.signaturePOSRetryCancellation(job.payload.jobId);
+     }else alert('Void recorded. '+(affectedPrinted?'DIGITAL / NO KOT-BOT PRINTER: contact kitchen/bar manually.':'Only unsent quantity removed.')+'\nNo payment or refund was created.');
    }catch(e){
+     // Keep any created cancellation job: its physical delivery may already be in progress.
      const index=fnbTables.findIndex(x=>String(x.id)===String(t.id));
      if(index>=0)fnbTables[index]=before;
      posOrder=before.items.map(x=>({...x}));
