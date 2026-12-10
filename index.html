@@ -22002,24 +22002,78 @@ window.openChangePassword=function(){
    +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:15px"><button class="btn btn-secondary" onclick="document.getElementById(\'changePwModal\').remove()">Cancel</button><button class="btn btn-primary" onclick="saveChangePassword()">Change Password</button></div></div></div>');
   byId('cpCurrent').focus();
 };
+/* FIX73: Cloud self-service password change; no global sign-in/session replacement. */
 window.saveChangePassword=async function(){
-  const err=m=>{const e=byId('cpError');e.textContent=m;e.style.display='block';};
-  const cur=byId('cpCurrent').value,nw=byId('cpNew').value,cf=byId('cpConfirm').value;
+  const errorBox=byId('cpError');
+  const err=m=>{if(errorBox){errorBox.textContent=m;errorBox.style.display='block';}};
+  const cur=byId('cpCurrent')?.value||'',nw=byId('cpNew')?.value||'',cf=byId('cpConfirm')?.value||'';
   if(!cur||!nw||!cf){err('Please fill in all fields.');return;}
-  const list=getStoredUsers(),me=list.find(u=>u.id===currentUser?.id);
-  if(!me){err('Your user record was not found. Please log in again.');return;}
-  if(!(await verifyPw(me,cur))){err('Current password is incorrect.');auditAs(me.username,me.role,'PASSWORD_CHANGE_FAILED',me.username,'Wrong current password');return;}
   const pe=passwordPolicyError(nw);if(pe){err(pe);return;}
   if(nw!==cf){err('New password and confirmation do not match.');return;}
   if(nw===cur){err('New password must be different from the current password.');return;}
-  if(nw.toLowerCase()===String(me.username).toLowerCase()){err('Password must not be the same as your username.');return;}
-  me.passwordHash=await window.hashPassword(nw);
-  me.updatedAt=localDateTime();
-  saveUsers();
-  currentUser=me;setSession(me);
-  logAudit('PASSWORD_CHANGED',me.username,'User changed own password');
-  byId('changePwModal')?.remove();
-  alert('Password changed successfully.');
+  const list=getStoredUsers();
+  const me=list.find(u=>String(u.id)===String(currentUser?.id));
+  if(!me){err('Your user record was not found. Please log in again.');return;}
+  if(nw.toLowerCase()===String(me.username||'').toLowerCase()){
+    err('Password must not be the same as your username.');return;
+  }
+  const button=byId('changePwModal')?.querySelector('button[onclick="saveChangePassword()"]');
+  if(button?.disabled)return;
+  if(button){button.disabled=true;button.textContent='Changing…';}
+  try{
+    const cloudManaged=!!(me.cloudManaged||me.authUserId||currentUser?.cloudManaged||currentUser?.authUserId);
+    if(cloudManaged){
+      const client=typeof initSupabaseClient==='function'?initSupabaseClient():null;
+      if(!client)throw new Error('Cloud authentication is unavailable. Please try again online.');
+      const sessionResult=await client.auth.getSession();
+      const session=sessionResult?.data?.session;
+      if(sessionResult?.error||!session?.user?.id)throw new Error('Your cloud session has expired. Please log in again.');
+      const authUserResult=await client.auth.getUser();
+      if(authUserResult?.error||!authUserResult?.data?.user)throw new Error('Unable to verify your active session. Please log in again.');
+      const authUser=authUserResult.data.user;
+      if(String(authUser.id)!==String(me.authUserId||me.id))throw new Error('Signed-in cloud account does not match this PMS user. Please log in again.');
+      const email=String(authUser.email||'').trim();
+      if(!email)throw new Error('Your cloud account does not have a verified sign-in email. Contact your administrator.');
+      /* Reauthenticate on an isolated non-persistent client so failed credentials
+         never sign out, replace, or mutate the main PMS Supabase session. */
+      const isolated=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
+        auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
+      });
+      const check=await isolated.auth.signInWithPassword({email,password:cur});
+      if(check.error||!check.data?.user){
+        auditAs(me.username,me.role,'PASSWORD_CHANGE_FAILED',me.username,'Current cloud password verification failed');
+        err('Current password is incorrect. Please enter the password you use to log in.');
+        return;
+      }
+      if(String(check.data.user.id)!==String(authUser.id)){
+        throw new Error('Cloud identity verification failed. No password was changed.');
+      }
+      const updated=await client.auth.updateUser({password:nw});
+      if(updated.error)throw updated.error;
+      /* Deliberately do not write the cloud password/hash into localStorage,
+         and do not touch usernames, permissions, property records, or login state. */
+      auditAs(me.username,me.role,'PASSWORD_CHANGED',me.username,'Own cloud password updated');
+    }else{
+      /* Retain the existing local-only/offline account behavior unchanged. */
+      if(!(await verifyPw(me,cur))){
+        err('Current password is incorrect.');
+        auditAs(me.username,me.role,'PASSWORD_CHANGE_FAILED',me.username,'Wrong current password');
+        return;
+      }
+      me.passwordHash=await window.hashPassword(nw);
+      me.updatedAt=localDateTime();
+      saveUsers();
+      currentUser=me;setSession(me);
+      logAudit('PASSWORD_CHANGED',me.username,'User changed own password');
+    }
+    byId('changePwModal')?.remove();
+    alert('Password changed successfully. Use your new password for your next login.');
+  }catch(e){
+    console.error('Self-service password change failed:',e);
+    err('Password was not changed: '+String(e?.message||'Please try again.'));
+  }finally{
+    if(button?.isConnected){button.disabled=false;button.textContent='Change Password';}
+  }
 };
 
 /* ---------- backups that include every module ---------- */
