@@ -1,3 +1,4 @@
+<!-- FIX77 INTEGRATION TEST: manual split tender (no card-terminal integration); staging only. -->
 <!-- FIX57: Per-order-line item price override + kitchen remark, based on supplied FIX56. -->
 <!-- FIX54: Invoice contact numbers 1/2 and invoice email, saved per property. FIX53 payment popup retained. -->
 <!DOCTYPE html>
@@ -24,8 +25,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — Hotel Edition FIX57</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX57">
+<title>Signature PMS — FIX77 Manual Cash Card Split INTEGRATION TEST</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX77_Manual_Split_Integration_TEST">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -12823,7 +12824,8 @@ function viewPOSInvoice(saleId){if(!hasActionPermission('pos.request_bill')){ale
         return "<tr><td>"+escapeHtml(i.name||"Item")+"</td><td class='r'>"+q+"</td><td class='r'>"+posSaleMoney(sale,pr)+"</td><td class='r'>"+posSaleMoney(sale,lineTotal)+"</td></tr>";
     }).join("");
     const method=sale.paymentMethod||"Cash";
-    const payLine=method==="Room Charge"?"Charged to room folio"+(r?" — "+escapeHtml(r.bookingNo||""):""):"Paid by "+escapeHtml(method);
+    const splitParts=signatureFNBSplitParts(sale);
+    const payLine=splitParts?("Cash "+signatureFNBBillMoney(splitParts.cash)+" | Card "+signatureFNBBillMoney(splitParts.card)):method==="Room Charge"?"Charged to room folio"+(r?" — "+escapeHtml(r.bookingNo||""):""):"Paid by "+escapeHtml(method);
     const customer=sale.customerName||(sale.customerType==="In-House"?"In-House Guest":"Walk-In Customer");
     const w=window.open("","_blank");
     if(!w){alert("Please allow pop-ups in your browser to print the invoice.");return;}
@@ -12885,7 +12887,7 @@ function signatureReceiptFromSale(sale, meta) {
     tableName:String(sale.tableName||(sale.tableNo?'Table '+sale.tableNo:'Restaurant')),pax:Math.max(0,Number(sale.pax||0)),
     guestName:String(sale.customerName||(sale.customerType==='In-House'?'In-House Guest':'Walk-In Customer')),
     time:String(sale.dateTime||sale.date||''),outletName:String(sale.outletName||'Restaurant'),paperWidth:meta.paperWidth,items,test:false,
-    receipt:{hotelName:String(meta.property.property||'Hotel'),hotelAddress:String(meta.property.location||''),hotelPhone:[String(meta.property.phone||settings?.phone||'').trim(),String(meta.property.invoicePhone2||settings?.invoicePhone2||'').trim()].filter(Boolean).join(' / '),hotelEmail:String(meta.property.invoiceEmail||settings?.invoiceEmail||''),businessDate:String(sale.businessDate||sale.date||''),cashier:String(sale.cashier||''),paymentMethod:String(sale.paymentMethod||'Cash'),currency:'LKR',
+    receipt:{hotelName:String(meta.property.property||'Hotel'),hotelAddress:String(meta.property.location||''),hotelPhone:[String(meta.property.phone||settings?.phone||'').trim(),String(meta.property.invoicePhone2||settings?.invoicePhone2||'').trim()].filter(Boolean).join(' / '),hotelEmail:String(meta.property.invoiceEmail||settings?.invoiceEmail||''),businessDate:String(sale.businessDate||sale.date||''),cashier:String(sale.cashier||''),paymentMethod:signatureFNBSplitParts(sale)?('Cash '+signatureFNBBillMoney(signatureFNBSplitParts(sale).cash)+' / Card '+signatureFNBBillMoney(signatureFNBSplitParts(sale).card)):String(sale.paymentMethod||'Cash'),currency:'LKR',
       subtotal:subtotal/100,discount:discount/100,serviceCharge:service/100,serviceChargeRate:Number(tax.serviceChargeRate||0),vat:vat/100,vatRate:Number(tax.vatRate||0),
       adjustment:(total-(subtotal-discount+service+vat))/100,total:total/100,taxApplied:tax.taxApplied===true||sale.paymentMethod!=='Room Charge'||service>0||vat>0,copy:false,voided:!!(sale.voided||sale.isVoided||sale.status==='Voided')}
   };
@@ -13145,6 +13147,8 @@ async function fnbVoidInvoice(saleId){
     const accountingAmount=Number(amount||0)*saleRate;
     const payment=(payments||[]).find(p=>String(p.saleId||"")===String(sale.id)&&!paymentIsRefund(p));
     const method=String(sale.paymentMethod||payment?.method||"Cash");
+    const splitVoid=signatureFNBSplitParts(sale);
+    if(method==='Split'&&!splitVoid)throw Error('Invalid saved split allocation. Void blocked until reviewed.');
     let creditAccount="Cash on Hand";
     if(/card|credit|debit/i.test(method))creditAccount="Card Receivables";
     else if(/bank|online/i.test(method))creditAccount="Bank Account";
@@ -13155,15 +13159,17 @@ async function fnbVoidInvoice(saleId){
         const reversalLines=[{account:signatureTableLKRRevenueAccount(sale),debit:savedBilling.subtotal,credit:0}];
         if(savedBilling.serviceCharge>0)reversalLines.push({account:"Service Charge Payable",debit:savedBilling.serviceCharge,credit:0});
         if(savedBilling.vat>0)reversalLines.push({account:"Tax Payable",debit:savedBilling.vat,credit:0});
-        reversalLines.push({account:creditAccount,debit:0,credit:accountingAmount});
+        if(splitVoid){reversalLines.push({account:'Cash on Hand',debit:0,credit:splitVoid.cash},{account:'Card Receivables',debit:0,credit:splitVoid.card});}
+        else reversalLines.push({account:creditAccount,debit:0,credit:accountingAmount});
         postJournal(bizDate,"VOID-"+(sale.invoiceNo||sale.id),"F&B void / refund "+(sale.invoiceNo||sale.id),reversalLines,"F&B Void / Refund");
       }else{
-        postJournal(bizDate,"VOID-"+(sale.invoiceNo||sale.id),"F&B void / refund "+(sale.invoiceNo||sale.id),[{account:"Restaurant Revenue",debit:accountingAmount,credit:0},{account:creditAccount,debit:0,credit:accountingAmount}],"F&B Void / Refund");
+        postJournal(bizDate,"VOID-"+(sale.invoiceNo||sale.id),"F&B void / refund "+(sale.invoiceNo||sale.id),[{account:'Restaurant Revenue',debit:accountingAmount,credit:0},...(splitVoid?[{account:'Cash on Hand',debit:0,credit:splitVoid.cash},{account:'Card Receivables',debit:0,credit:splitVoid.card}]:[{account:creditAccount,debit:0,credit:accountingAmount}])],"F&B Void / Refund");
       }
     }
-    if(payment&&paymentIsReceived(payment)){
-      const already=payments.some(p=>String(p.refundOf||"")===String(payment.id));
-      if(!already){payments.push({id:"p_"+Date.now()+"_void",reservationId:payment.reservationId||sale.reservationId||null,propertyId:currentPropertyId,date:localDateTime(),reference:"VOID-"+(sale.invoiceNo||sale.id),invoiceNo:sale.invoiceNo||"",saleId:sale.id,businessDate:bizDate,type:"Refund",method:method,amount:amount,status:"Received",receivedBy:currentUser?.username||"Manager",cashier:currentUser?.username||"Manager",refundOf:payment.id,guestName:sale.customerName||"",notes:"F&B invoice void / refund — "+String(reason).trim()});}
+    const refundOrigins=(payments||[]).filter(p=>String(p.saleId||'')===String(sale.id)&&!paymentIsRefund(p)&&paymentIsReceived(p));
+    for(const orig of refundOrigins){
+      if(payments.some(p=>String(p.refundOf||'')===String(orig.id)))continue;
+      payments.push({id:'p_'+Date.now()+'_void_'+String(orig.id),reservationId:orig.reservationId||sale.reservationId||null,propertyId:currentPropertyId,date:localDateTime(),reference:'VOID-'+(sale.invoiceNo||sale.id),invoiceNo:sale.invoiceNo||'',saleId:sale.id,businessDate:bizDate,type:'Refund',method:orig.method,amount:-Math.abs(Number(orig.amount||0)),status:'Received',receivedBy:currentUser?.username||'Manager',cashier:currentUser?.username||'Manager',refundOf:orig.id,guestName:sale.customerName||'',notes:'Full invoice void — '+String(reason).trim()});
     }
     if(String(method).toLowerCase().includes("room")&&sale.reservationId){
       const folio=getFolio(sale.reservationId);
@@ -14005,12 +14011,67 @@ function signatureFNBChoosePaymentOnClose(table){
       if(btn.disabled){btn.style.opacity='.4';btn.title=method==='Room Charge'?'Requires an in-house guest and Room Charge permission':'Payment permission is not assigned';}
       btn.onclick=()=>finish(method);choices.append(btn);
     });
+    const split=document.createElement('button');split.type='button';split.className='btn';split.style.cssText='width:100%;padding:15px;text-align:left;border:2px solid #0f766e;background:#ecfdf5;color:#134e4a;border-radius:9px;font-size:16px;font-weight:700';split.textContent='Cash + Card (Manual Split)';split.disabled=!(hasActionPermission('pos.cash')&&hasActionPermission('pos.card')&&hasActionPermission('pos.settlement'));if(split.disabled)split.title='Cash, Card and Settlement permissions are required';split.onclick=async()=>{if(closed)return;closed=true;document.removeEventListener('keydown',onKey,true);overlay.remove();signatureFNBPaymentDialogActive=false;const selected=await signatureFNBSplitPrompt(table);try{priorFocus?.focus?.();}catch(_){}resolve(selected);};
+    choices.append(split);
     card.append(choices);
     const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn-secondary';cancel.textContent='Cancel / Back to Order';cancel.style.cssText='margin-top:13px;width:100%;padding:12px';cancel.onclick=()=>finish(null);card.append(cancel);
     overlay.append(card);document.body.append(overlay);
     document.addEventListener('keydown',onKey,true);
     const first=choices.querySelector('button:not(:disabled)');(first||cancel).focus();
   });
+}
+
+/* FIX77 MANUAL SPLIT: original PMS integration; card terminal is EXTERNAL.
+   CASH and CARD are the amounts already received manually. No card reference required.
+   This release requires staging validation: existing cloud transactions are not atomic. */
+function signatureFNBMoneyMinor(input){
+  const txt=String(input).trim();
+  if(!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(txt))return null;
+  const parts=txt.split('.');
+  const value=Number(parts[0])*100+Number((parts[1]||'').padEnd(2,'0'));
+  return Number.isSafeInteger(value)&&value>=0?value:null;
+}
+function signatureFNBSplitParts(sale){
+  const sp=sale?.splitPayment;
+  if(!sp||String(sale.paymentMethod)!=='Split')return null;
+  const cash=Number(sp.cashMinor),card=Number(sp.cardMinor);
+  const total=Math.round(Number(sale.total||0)*100);
+  if(![cash,card,total].every(Number.isSafeInteger)||cash<0||card<0||cash+card!==total) return null;
+  return {cash:cash/100,card:card/100,total:total/100};
+}
+function signatureFNBSaleMethodAmounts(sale,amount){
+  const split=signatureFNBSplitParts(sale);
+  if(split){const fraction=Number(sale.total||0)>0?Number(amount)/Number(sale.total):1;return {cash:split.cash*fraction,card:split.card*fraction,room:0,other:0};}
+  const m=String(sale.paymentMethod||sale.payment_method||'').toLowerCase();
+  if(m.includes('cash'))return {cash:amount,card:0,room:0,other:0};
+  if(m.includes('card')||m.includes('credit')||m.includes('debit'))return {cash:0,card:amount,room:0,other:0};
+  if(m.includes('room'))return {cash:0,card:0,room:amount,other:0};
+  return {cash:0,card:0,room:0,other:amount};
+}
+function signatureFNBSplitPrompt(table){
+ return new Promise(resolve=>{
+  let bill;
+  try{bill=signatureFNBTableBill(table,'Cash')}catch(e){alert(e.message);resolve(null);return;}
+  const due=Math.round(Number(bill.total)*100);
+  if(!Number.isSafeInteger(due)||due<=1){alert('Split payment requires positive invoice total.');resolve(null);return;}
+  const overlay=document.createElement('div');overlay.id='signatureFNBSplitLiveModal';overlay.style.cssText='position:fixed;inset:0;z-index:2100000;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:12px';
+  const panel=document.createElement('div');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.style.cssText='background:#fff;color:#17251d;width:min(465px,100%);max-height:95vh;overflow:auto;padding:22px;border-radius:12px';
+  const title=document.createElement('h3');title.textContent='Cash + Card — Pay & Close';panel.append(title);
+  const info=document.createElement('p');info.style.cssText='font-size:13px;color:#475569';info.textContent='Take Card payment on the separate card machine first. Enter the received Cash and Card amounts here. One invoice will be saved.';panel.append(info);
+  const heading=document.createElement('strong');heading.textContent='INVOICE TOTAL: '+signatureFNBBillMoney(bill.total);panel.append(heading);
+  function field(text,value){const label=document.createElement('label');label.textContent=text;label.style.cssText='display:block;font-size:13px;font-weight:700;margin-top:15px';const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.value=value;input.style.cssText='width:100%;padding:11px;font-size:18px;margin-top:5px';label.append(input);panel.append(label);return input;}
+  const a=field('Cash received (LKR)',(Math.floor(due/2)/100).toFixed(2));
+  const b=field('Card received (LKR)',((due-Math.floor(due/2))/100).toFixed(2));
+  const message=document.createElement('p');message.style.cssText='padding:12px;border-radius:8px;background:#f1f5f9';panel.append(message);
+  const ok=document.createElement('button');ok.type='button';ok.className='btn btn-primary';ok.textContent='Continue to Confirm & Close';ok.style.cssText='width:100%;padding:12px;margin-top:8px';panel.append(ok);
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn-secondary';cancel.textContent='Back / Cancel';cancel.style.cssText='width:100%;padding:12px;margin-top:8px';panel.append(cancel);
+  let done=false;
+  function end(v){if(done)return;done=true;document.removeEventListener('keydown',onKey,true);overlay.remove();resolve(v);}
+  function onKey(e){if(e.key==='Escape'){e.preventDefault();end(null)}}
+  function check(){const cash=signatureFNBMoneyMinor(a.value),card=signatureFNBMoneyMinor(b.value);const valid=cash!==null&&card!==null&&cash>0&&card>0&&cash+card===due;const remaining=(cash===null||card===null)?null:(due-cash-card);message.textContent=remaining===null?'Enter valid amounts with up to 2 decimal places.':'Remaining: '+signatureFNBBillMoney(remaining/100)+(valid?' — Ready to confirm.':' — Cash + Card must equal invoice total.');message.style.color=valid?'#166534':'#991b1b';ok.disabled=!valid;return valid?{type:'Split',cashMinor:cash,cardMinor:card,totalMinor:due}:null}
+  a.oninput=check;b.oninput=check;ok.onclick=()=>{const choice=check();if(choice)end(choice)};cancel.onclick=()=>end(null);
+  overlay.append(panel);document.body.append(overlay);document.addEventListener('keydown',onKey,true);check();a.focus();
+ });
 }
 
 /* FIX61 TEST: Free-of-charge and package meal settlement.
@@ -14078,12 +14139,15 @@ async function settleFNBTable(){
    if(confirm('There are unsent KOT/BOT items. Send them before settling this table?'))sendFNBTableTickets();
    return;
  }
- const method=await signatureFNBChoosePaymentOnClose(order);
- if(!method)return;
+ const selection=await signatureFNBChoosePaymentOnClose(order);
+ if(!selection)return;
+ const method=selection?.type==='Split'?'Split':selection;
+ const splitSelection=method==='Split'?selection:null;
  if(String(currentPropertyId)!==propertyId || String(activeFNBTableId)!==tableId || fnbTableById(tableId)?.status!=='Open'){alert('Table selection changed. Please reopen Pay & Close.');return;}
  if(!hasActionPermission('pos.settlement')){alert('Access denied. POS settlement permission is required.');return;}
  if(method==='Cash'&&!hasActionPermission('pos.cash')){alert('Access denied. Take Cash Payment has not been assigned to your user account.');return;}
  if(method==='Card'&&!hasActionPermission('pos.card')){alert('Access denied. Take Card Payment has not been assigned to your user account.');return;}
+ if(method==='Split'&&(!hasActionPermission('pos.cash')||!hasActionPermission('pos.card'))){alert('Cash and Card permissions are both required.');return;}
  if(method==='FOC'&&!signatureFNBFreeApprover()){alert('Access denied. Approve FOC permission is required for this property.');return;}
  if(method==='Room Charge'&&(!hasActionPermission('pos.room_charge')||!hasActionPermission('pos.room_post'))){alert('Access denied. Room Charge has not been assigned to your user account.');return;}
  const guest=order.customerType==='In-House'&&order.guestId?reservations.find(r=>String(r.id)===String(order.guestId)&&String(r.propertyId||propertyId)===propertyId):null;
@@ -14094,11 +14158,15 @@ async function settleFNBTable(){
    try{freeDetails=signatureFNBFreeDetails(method,guest,order,propertyId);if(!freeDetails)return;}
    catch(e){alert(e.message);return;}
  }
- let bill;try{bill=signatureFNBTableBill(order,method);}catch(e){alert(e.message);return;}
+ let bill;try{bill=signatureFNBTableBill(order,method==='Split'?'Cash':method);}catch(e){alert(e.message);return;}
+ if(method==='Split'){
+   const due=Math.round(bill.total*100);
+   if(!splitSelection||!Number.isSafeInteger(due)||splitSelection.totalMinor!==due|| ![splitSelection.cashMinor,splitSelection.cardMinor].every(Number.isSafeInteger)||splitSelection.cashMinor<=0||splitSelection.cardMinor<=0||splitSelection.cashMinor+splitSelection.cardMinor!==due){alert('Bill amount changed or split amounts invalid. Reopen Pay & Close.');return;}
+ }
  if(freeDetails)freeDetails.internalValueLKR=bill.subtotal;
 
  const digitalCloseNotice=hasUnrecordedItems&&noKitchenPrinter?'\n\nDIGITAL ORDER: '+(signaturePrintRouteConfig().profile==='digital'?'No printer is configured.':'KOT/BOT printers are disabled.')+'\nRemaining items will be saved as NOT PRINTED in the order history.\nKitchen/bar notification by screenshot or WhatsApp is a separate manual step; PMS cannot confirm it was delivered.':'';
- const summary='Pay & Close Table — '+(order.name||tableId)+'\n\nPayment: '+method+'\nSubtotal: '+signatureFNBBillMoney(bill.subtotal)+'\nDiscount: '+signatureFNBBillMoney(bill.discount)+'\nService Charge: '+signatureFNBBillMoney(bill.serviceCharge)+'\nVAT: '+signatureFNBBillMoney(bill.tax)+'\nTOTAL: '+signatureFNBBillMoney(bill.total)+(freeDetails?'\nFree settlement: '+(freeDetails.mealPlan||'FOC')+' '+(freeDetails.mealSlot||'')+'\nReference: '+freeDetails.reason+'\nMenu value: '+signatureFNBBillMoney(freeDetails.internalValueLKR):'')+(method==='Room Charge'?'\n\nGuest: '+guest.guestName+'\n'+signatureFNBBillNote(bill):'')+digitalCloseNotice+'\n\nConfirm this settlement?';
+ const summary='Pay & Close Table — '+(order.name||tableId)+'\n\nPayment: '+method+'\nSubtotal: '+signatureFNBBillMoney(bill.subtotal)+'\nDiscount: '+signatureFNBBillMoney(bill.discount)+'\nService Charge: '+signatureFNBBillMoney(bill.serviceCharge)+'\nVAT: '+signatureFNBBillMoney(bill.tax)+'\nTOTAL: '+signatureFNBBillMoney(bill.total)+(method==='Split'?'\nCash Received: '+signatureFNBBillMoney(splitSelection.cashMinor/100)+'\nCard Received: '+signatureFNBBillMoney(splitSelection.cardMinor/100):'')+(freeDetails?'\nFree settlement: '+(freeDetails.mealPlan||'FOC')+' '+(freeDetails.mealSlot||'')+'\nReference: '+freeDetails.reason+'\nMenu value: '+signatureFNBBillMoney(freeDetails.internalValueLKR):'')+(method==='Room Charge'?'\n\nGuest: '+guest.guestName+'\n'+signatureFNBBillNote(bill):'')+digitalCloseNotice+'\n\nConfirm this settlement?';
  if(!confirm(summary))return;
  // FIX45: Commit unrecorded quantities to the closing order snapshot only after
  // the cashier confirms the bill. No physical delivery or WhatsApp claim is made.
@@ -14125,7 +14193,7 @@ async function settleFNBTable(){
    const taxBreakdown={subtotal:bill.subtotal,discount:bill.discount,serviceCharge:bill.serviceCharge,serviceChargeRate:bill.serviceChargeRate,tax:bill.tax,vatRate:bill.vatRate,total:bill.total,taxApplied:bill.taxApplied,serviceChargeEnabled:bill.serviceChargeEnabled,vatEnabled:bill.vatEnabled,calculationCurrency:'LKR'};
    const sale={id:saleId,invoiceNo,businessDate:bizDate,cashier:currentUser?.username||'',reservationId:method==='Room Charge'?guest.id:null,guestReservationId:guest?.id||null,date:localDateString(),dateTime:localDateTime(),
      items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name})),
-     subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
+     subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,...(method==='Split'?{splitPayment:{cashMinor:splitSelection.cashMinor,cardMinor:splitSelection.cardMinor,totalMinor:splitSelection.totalMinor,currency:'LKR',manualCardMachine:true}}:{}),customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
      currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),itemVoidHistory:JSON.parse(JSON.stringify(order.itemVoidHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
    if(freeDetails){Object.assign(sale,{internalTransaction:true,internalTransactionType:method,internalValue:bill.subtotal,internalValueLKR:bill.subtotal,revenueAmount:0,mealPlan:freeDetails.mealPlan||null,mealSlot:freeDetails.mealSlot||null,mealPax:freeDetails.mealPax||null,entitlementDate:freeDetails.entitlementDate||null,internalReason:freeDetails.reason,internalReasonCategory:freeDetails.reasonCategory||null,approvalReference:freeDetails.approvalReference||null,approvedBy:freeDetails.approvedBy,approvalMode:method==='FOC'?'Assigned POS FOC Permission':null});}
    sales.push(sale);
@@ -14135,6 +14203,11 @@ async function settleFNBTable(){
      folio.restaurant=Number(folio.restaurant||0)+bill.subtotal-bill.discount;
      if(typeof window.recalculateFolioTaxesAndService==='function')window.recalculateFolioTaxesAndService(guest.id);
      folio.total=getFolioTotal(guest.id);
+   }else if(method==='Split'){
+     const common={reservationId:null,guestReservationId:guest?.id||null,propertyId,date:localDateTime(),reference:invoiceNo,invoiceNo,saleId,businessDate:bizDate,type:'Restaurant',currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,status:'Received',receivedBy:currentUser?.username||'Restaurant',cashier:currentUser?.username||'Restaurant',notes:'Manual Cash + Card table settlement — '+order.name};
+     const shift=typeof currentCashierShift==='function'?currentCashierShift():null;
+     payments.push({...common,id:'p_'+saleId.slice(5)+'_cash',method:'Cash',amount:splitSelection.cashMinor/100,settlementAmountLKR:splitSelection.cashMinor/100,splitTender:true,splitTenderPart:'Cash',shiftId:shift?.id||null});
+     payments.push({...common,id:'p_'+saleId.slice(5)+'_card',method:'Card',amount:splitSelection.cardMinor/100,settlementAmountLKR:splitSelection.cardMinor/100,splitTender:true,splitTenderPart:'Card',shiftId:shift?.id||null});
    }else if(method!=='FOC'&&method!=='Included Meal'){
      payments.push({id:'p_'+saleId.slice(5),reservationId:null,guestReservationId:guest?.id||null,propertyId,date:localDateTime(),reference:invoiceNo,invoiceNo,saleId,businessDate:bizDate,type:'Restaurant',method,amount:bill.total,settlementAmountLKR:bill.total,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,status:'Received',receivedBy:currentUser?.username||'Restaurant',notes:'Table settlement — '+order.name});
    }
@@ -14422,6 +14495,7 @@ async function ensureVoidedFnbRefundPayments(){
     (sales||[]).forEach(sale=>{
       if(!(sale?.voided||sale?.isVoided||sale?.status==='Voided')) return;
       if(String(sale.propertyId||currentPropertyId)!==String(currentPropertyId)) return;
+      if(sale.paymentMethod==='Split')return; // split voids are handled per original tender by fnbVoidInvoice; never synthesize a single-method refund
       const original=(payments||[]).find(p=>String(p.saleId||'')===String(sale.id)&&!paymentIsRefund(p));
       if(!original || !paymentIsReceived(original)) return;
       const exists=(payments||[]).some(p=>String(p.refundOf||'')===String(original.id));
@@ -15027,7 +15101,9 @@ function printDailyOnePage(){
         daySales.forEach(x=>{
             const o=String(x.outletName||"Restaurant"),m=String(x.paymentMethod||"Cash");
             (byOutlet[o]=byOutlet[o]||{n:0,t:0}).n++;byOutlet[o].t+=fnbSaleAmountLKR(x,Number(x.total||0));
-            (byMethod[m]=byMethod[m]||{n:0,t:0}).n++;byMethod[m].t+=fnbSaleAmountLKR(x,Number(x.total||0));
+            const parts=signatureFNBSplitParts(x),total=fnbSaleAmountLKR(x,Number(x.total||0));
+            if(parts){for(const [tender,value] of [['Cash',parts.cash],['Card',parts.card]]){(byMethod[tender]=byMethod[tender]||{n:0,t:0}).n++;byMethod[tender].t+=value;}}
+            else{(byMethod[m]=byMethod[m]||{n:0,t:0}).n++;byMethod[m].t+=total;}
         });
         const tbl=(head,obj)=>{const keys=Object.keys(obj);return "<table><thead><tr><th>"+head+"</th><th class='r'>Bills</th><th class='r'>Total</th></tr></thead><tbody>"+(keys.length?keys.map(k=>"<tr><td>"+escapeHtml(k)+"</td><td class='r'>"+obj[k].n+"</td><td class='r'>"+reportMoney(obj[k].t)+"</td></tr>").join(""):"<tr><td colspan='3' class='e'>No restaurant sales</td></tr>")+"</tbody></table>";};
         const invs=daySales.map(x=>x.invoiceNo).filter(Boolean).sort();
@@ -15360,7 +15436,8 @@ if(fnbPCBox){
   (sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
     const outletName=String(s.outletName||getPOSOutlets().find(o=>String(o.id)===String(s.outletId))?.name||"Other");
     const customerType=String(s.customerType||"Unknown");
-    const paymentMethod=String(s.paymentMethod||"Unknown");
+    const split=signatureFNBSplitParts(s);
+    const paymentMethod=split?("Split: Cash "+signatureFNBBillMoney(split.cash)+" + Card "+signatureFNBBillMoney(split.card)):String(s.paymentMethod||"Unknown");
     const key=outletName+"|"+customerType+"|"+paymentMethod;
     if(!fnbRows[key])fnbRows[key]={outletName,customerType,paymentMethod,orders:0,sales:0};
     fnbRows[key].orders+=1;
@@ -15432,10 +15509,7 @@ if(fnbDailyBox){
     const net=fnbSaleAmountLKR(s,Number(s.total||Math.max(0,grossGuest-discountGuest)));
     rows[id].orders+=1; rows[id].gross+=gross; rows[id].discounts+=discount; rows[id].net+=net;
     const method=String(s.paymentMethod||s.payment_method||"").toLowerCase();
-    if(method.includes("cash"))rows[id].cash+=net;
-    else if(method.includes("card")||method.includes("credit")||method.includes("debit"))rows[id].card+=net;
-    else if(method.includes("room"))rows[id].room+=net;
-    else rows[id].other+=net;
+    const tender=signatureFNBSaleMethodAmounts(s,net);rows[id].cash+=tender.cash;rows[id].card+=tender.card;rows[id].room+=tender.room;rows[id].other+=tender.other;
     try{
       const mv=typeof mine==='function'&&typeof rd==='function'&&typeof K!=='undefined'?mine(rd(K.mv)):[ ];
       const cogs=Number(s.cogs||0);
@@ -15466,10 +15540,7 @@ function fnbDailyClosingData(selected){
     // calculating Net Sales, Cash, Card, Room Charge and Expected Cash.
     const net=fnbSaleAmountLKR(s,Number(s.total||0)), m=String(s.paymentMethod||s.payment_method||"").toLowerCase();
     rows[id].orders++; rows[id].net+=net;
-    if(m.includes("cash"))rows[id].cash+=net;
-    else if(m.includes("card")||m.includes("credit")||m.includes("debit"))rows[id].card+=net;
-    else if(m.includes("room"))rows[id].room+=net;
-    else rows[id].other+=net;
+    const tender=signatureFNBSaleMethodAmounts(s,net);rows[id].cash+=tender.cash;rows[id].card+=tender.card;rows[id].room+=tender.room;rows[id].other+=tender.other;
   });
   return Object.values(rows).filter(r=>r.orders>0);
 }
@@ -15544,10 +15615,7 @@ function fnbShiftSales(shift){
     const n=Math.max(0,Number(s.total||0)-fnbSaleRefundAmount(s));
     out.net+=n;
     const m=String(s.paymentMethod||s.payment_method||"").toLowerCase();
-    if(m.includes("cash"))out.cash+=n;
-    else if(m.includes("card")||m.includes("credit")||m.includes("debit"))out.card+=n;
-    else if(m.includes("room"))out.room+=n;
-    else out.other+=n;
+    const tender=signatureFNBSaleMethodAmounts(s,n);out.cash+=tender.cash;out.card+=tender.card;out.room+=tender.room;out.other+=tender.other;
   });
   // Also subtract separate F&B refund payments linked to POS sales.
   (payments||[]).filter(p=>String(p.propertyId||currentPropertyId)===String(currentPropertyId)&&String(p.businessDate||p.date||"").slice(0,10)===String(shift.date||"")&&String(p.cashier||p.receivedBy||"")===user&&String(p.type||"").toLowerCase()==="refund"&&p.saleId).forEach(p=>{
