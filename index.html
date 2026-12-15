@@ -1,4 +1,4 @@
-<!-- FIX77 INTEGRATION TEST: manual split tender (no card-terminal integration); staging only. -->
+<!-- FIX78 TEST: Dhalaya only Mocktails/Milkshakes BOT routing; FIX77 manual split retained. STAGING ONLY. -->
 <!-- FIX57: Per-order-line item price override + kitchen remark, based on supplied FIX56. -->
 <!-- FIX54: Invoice contact numbers 1/2 and invoice email, saved per property. FIX53 payment popup retained. -->
 <!DOCTYPE html>
@@ -12,6 +12,7 @@
 
 <!-- Purchasing property isolation hardening FIX6 -->
 <html lang="en"><head>
+<!-- FIX79 TEST: per-menu-item AUTO/KOT/BOT print destination. No live printer configuration changes. -->
 <!-- FIX70: Accounting snapshot/revenue helpers moved to shared scope for POS Void/Refund. TEST ONLY. -->\n<!-- Daily Revenue tax preview v7: merges current property and active config to avoid stale disabled flags masking enabled tax settings. Preview only; does not post accounting. -->\n<!-- Daily Revenue tax preview v6: uses global getProperty(currentPropertyId), normalizes boolean settings, and falls back to loaded tax controls only when saved fields are absent. -->\n<!-- Daily Revenue tax preview v5: selected property config with active settings fallback. Preview only. -->\n<!-- Daily Revenue tax preview v4: reads saved tax settings from selected property record. Preview only. -->\n<!-- Daily Revenue tax preview v3: reads loaded tax controls. Preview only; not full POS/Folio/GL integration. -->
 <!-- Daily Revenue tax preview v2: use central tax configuration for selected property. Preview only; does not mutate source transactions. -->
 <meta charset="utf-8"/>
@@ -25,8 +26,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — FIX77 Manual Cash Card Split INTEGRATION TEST</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX77_Manual_Split_Integration_TEST">
+<title>Signature PMS — FIX78 Dhalaya BOT Routing TEST</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX78_Dhalaya_BOT_Routing_TEST">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -3001,6 +3002,7 @@ function normalizePOSMenu(items, outletId, outletName){
         priceLocal:Math.max(0,Number(item.priceLocal ?? item.price ?? 0)),
         priceForeign:Math.max(0,Number(item.priceForeign ?? item.priceLocal ?? item.price ?? 0)),
         active:item.active!==false,
+        printDestination:['KOT','BOT'].includes(String(item.printDestination||'').toUpperCase())?String(item.printDestination).toUpperCase():'AUTO',
         outletId:item.outletId || outletId || "",
         outletName:item.outletName || outletName || ""
     }));
@@ -7326,6 +7328,7 @@ function openPOSMenuItemModal(id=null){
       <div class="form-group"><label>Local Price (LKR)</label><input id="pmPriceLocal" type="number" min="0" step="0.01" value="${Number(posAmountLKR(item?.priceLocal ?? item?.price ?? 0)).toFixed(2)}"></div>
       <div class="form-group"><label>Foreign Price (LKR)</label><input id="pmPriceForeign" type="number" min="0" step="0.01" value="${Number(posAmountLKR(item?.priceForeign ?? item?.priceLocal ?? item?.price ?? 0)).toFixed(2)}"></div>
       <div class="form-group"><label>Status</label><select id="pmActive"><option value="true" ${item?.active!==false?'selected':''}>Active</option><option value="false" ${item?.active===false?'selected':''}>Inactive</option></select></div>
+      <div class="form-group"><label>Print Destination (KOT / BOT)</label><select id="pmPrintDestination"><option value="AUTO" ${!['KOT','BOT'].includes(String(item?.printDestination||'').toUpperCase())?'selected':''}>Auto - Existing Category Routing</option><option value="KOT" ${String(item?.printDestination||'').toUpperCase()==='KOT'?'selected':''}>KOT - Kitchen Printer</option><option value="BOT" ${String(item?.printDestination||'').toUpperCase()==='BOT'?'selected':''}>BOT - Bar Printer</option></select><div style="font-size:11px;color:#64748b;margin-top:5px">Per-item override for this property only. Auto keeps the existing routing rules.</div></div>
     </div>
     <div id="pmRecipeSummary" style="margin-top:10px;padding:10px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;color:#475569">Recipe details will be available after this menu item is saved.</div>`;
     openM('posMenuItemModal',item?'Edit Menu Item':'Add Menu Item',body,'<button class="btn btn-secondary" onclick="stClose(\'posMenuItemModal\')">Cancel</button><button class="btn btn-primary" onclick="savePOSMenuItemModal(\''+(item?.id||'')+'\')">Save Menu Item</button>',700);
@@ -7352,6 +7355,7 @@ async function savePOSMenuItemModal(id){if(!fix47SettingsRequire("settings.menu"
     const enteredLocalLKR=Number(document.getElementById('pmPriceLocal')?.value||0);
     const enteredForeignLKR=Number(document.getElementById('pmPriceForeign')?.value||0);
     const active=document.getElementById('pmActive')?.value!=='false';
+    const printDestination=['KOT','BOT'].includes(document.getElementById('pmPrintDestination')?.value)?document.getElementById('pmPrintDestination').value:'AUTO';
     if(!name){alert('Menu item name is required.');return;}
     if(!Number.isFinite(enteredLocalLKR)||enteredLocalLKR<0||!Number.isFinite(enteredForeignLKR)||enteredForeignLKR<0){alert('Please enter valid Local and Foreign prices in LKR.');return;}
     /* Both prices are entered in LKR for the operator, while the existing
@@ -7378,9 +7382,9 @@ async function savePOSMenuItemModal(id){if(!fix47SettingsRequire("settings.menu"
             found.outletId=outlet.id;found.outletName=outlet.name;
             outlet.posMenu.push(found);
         }
-        found.name=name;found.category=category;found.price=price;found.priceLocal=priceLocal;found.priceForeign=priceForeign;found.active=active;found.outletId=outlet.id;found.outletName=outlet.name;
+        found.name=name;found.category=category;found.price=price;found.priceLocal=priceLocal;found.priceForeign=priceForeign;found.active=active;found.printDestination=printDestination;found.outletId=outlet.id;found.outletName=outlet.name;
     }else{
-        outlet.posMenu.push({id:'menu_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),name,category,price,priceLocal,priceForeign,active,outletId:outlet.id,outletName:outlet.name});
+        outlet.posMenu.push({id:'menu_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),name,category,price,priceLocal,priceForeign,active,printDestination,outletId:outlet.id,outletName:outlet.name});
     }
 
     settings.restaurants=outlets;
@@ -12571,7 +12575,7 @@ function addPOSItem(id){
                 // Once a ticket was sent, a fresh Add creates a new pending line
                 // so its instructions can be edited independently before dispatch.
                 if(Number(line.sentQty||0)>0){
-                    table.items.push({id:signaturePrintNewId(),menuItemId:item.id,name:item.name,category:item.category||'',price:selectedPrice,rateType,qty:1,sentQty:0,outletId:outlet.id,outletName:outlet.name,notes:''});
+                    table.items.push({id:signaturePrintNewId(),menuItemId:item.id,name:item.name,category:item.category||'',printDestination:item.printDestination||'AUTO',price:selectedPrice,rateType,qty:1,sentQty:0,outletId:outlet.id,outletName:outlet.name,notes:''});
                 }else{
                     line.qty=Number(line.qty||0)+1;
                 }
@@ -12580,6 +12584,7 @@ function addPOSItem(id){
                     id:item.id,
                     name:item.name,
                     category:item.category||"",
+                    printDestination:item.printDestination||'AUTO',
                     price:selectedPrice,
                     rateType,
                     qty:1,
@@ -12606,6 +12611,7 @@ function addPOSItem(id){
             id:item.id,
             name:item.name,
             category:item.category||"",
+            printDestination:item.printDestination||'AUTO',
             price:selectedPrice,
             rateType,
             qty:1,
@@ -13278,9 +13284,19 @@ function fnbIsBarItem(i){
   /* POS table-order lines created by older versions did not copy the menu category.
      Resolve the category from the live property menu as a safe fallback so
      Beverage / Bar items route to BOT and food items route to KOT. */
-  const menuItem=(typeof POS_MENU!=="undefined"&&Array.isArray(POS_MENU))?POS_MENU.find(x=>String(x?.id)===String(i?.id)):null;
+  const menuItem=(typeof POS_MENU!=="undefined"&&Array.isArray(POS_MENU))?POS_MENU.find(x=>String(x?.id)===String(i?.menuItemId||i?.id)):null;
+  // FIX79: Explicit per-item station wins; old orders fall back to their menu item's setting.
+  // Do not change the physical KOT/BOT queue mapping or any other property's settings.
+  const assigned=String(i?.printDestination||menuItem?.printDestination||'AUTO').toUpperCase();
+  if(assigned==='BOT')return true;
+  if(assigned==='KOT')return false;
   const category=String(i?.category||i?.menuCategory||menuItem?.category||"");
   const name=String(i?.name||menuItem?.name||"");
+  // FIX78: Dhalaya-specific BOT routing for Mocktails and Milkshakes.
+  // Keep the existing KOT/BOT route rules unchanged for all other properties.
+  const activePropertyName=String(settings?.property||properties?.find(p=>String(p.id)===String(currentPropertyId))?.name||"");
+  if(/dhalaya/i.test(activePropertyName) &&
+     (/mock\s*tails?|milk\s*shakes?/i.test(category) || /mock\s*tails?|milk\s*shakes?/i.test(name))) return true;
   return /beverage|bar|drink|cocktail|wine|beer|juice|soft\s*drink|water|coffee|tea/i.test(category)
       || /cocktail|wine|beer|soft\s*drink|juice|water|coffee|tea/i.test(name);
 }
