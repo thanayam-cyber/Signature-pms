@@ -12,6 +12,182 @@
 
 <!-- Purchasing property isolation hardening FIX6 -->
 <html lang="en"><head>
+<!-- FIX80 TEST: lossless POS cache compression and quota-safe settlement. Existing printer and split-payment logic retained. -->
+<script id="signature-fix80-storage">
+/* FIX80: lossless cache compaction for the two high-growth POS arrays.
+ * The Cloud remains unchanged; local getItem continues to return ordinary JSON.
+ * No keys/records are deleted. Only a validated, smaller encoding replaces a cache.
+ * Older HTML builds cannot read this encoding. Keep FIX80 or a compatible build. */
+(function(){
+  'use strict';
+  const ls=window.localStorage;
+  const nativeGet=Storage.prototype.getItem, nativeSet=Storage.prototype.setItem, nativeRemove=Storage.prototype.removeItem;
+  const keys=new Set(['signature_pms_sales','signature_pms_payments']);
+  const prefix='SIGPMS80:LZ1:';
+  const min=16384, highWater=1800000;
+  function needsCompaction(){
+    let chars=0;
+    for(let i=0;i<ls.length;i++){const k=ls.key(i);chars+=(k?.length||0)+(nativeGet.call(ls,k)?.length||0);if(chars>=highWater)return true;}
+    return false;
+  }
+  function isQuota(e){return e?.name==='QuotaExceededError'||e?.name==='NS_ERROR_DOM_QUOTA_REACHED'||e?.code===22||e?.code===1014;}
+  // LZSS byte stream: flags byte followed by 8 literals or 3-byte backreferences.
+  // Pack bytes into 15-bit UTF-16 code units (no surrogate or control characters).
+  function pack(bytes){
+    let buf=0,bits=0,parts=[],chunk=[];
+    for(const b of bytes){
+      buf|=b<<bits;bits+=8;
+      if(bits>=15){chunk.push((buf&32767)+256);buf>>>=15;bits-=15;if(chunk.length>=8192){parts.push(String.fromCharCode(...chunk));chunk=[];}}
+    }
+    if(bits)chunk.push((buf&32767)+256);
+    if(chunk.length)parts.push(String.fromCharCode(...chunk));
+    return parts.join('');
+  }
+  function unpack(str,len){
+    if(!Number.isSafeInteger(len)||len<0||len>100000000||str.length!==Math.ceil(len*8/15))throw Error('Invalid FIX80 cache payload');
+    const out=new Uint8Array(len);let buf=0,bits=0,j=0;
+    for(let i=0;i<str.length;i++){
+      const n=str.charCodeAt(i)-256;
+      if(n<0||n>32767)throw Error('Invalid FIX80 encoding');
+      buf|=n<<bits;bits+=15;
+      while(bits>=8&&j<len){out[j++]=buf&255;buf>>>=8;bits-=8;}
+    }
+    if(j!==len||buf!==0)throw Error('Invalid FIX80 cache length');
+    return out;
+  }
+  function checksum(bytes){let a=1,b=0;for(let i=0;i<bytes.length;i++){a=(a+bytes[i])%65521;b=(b+a)%65521;}return ((b<<16)|a)>>>0;}
+  function encode(raw){
+    const bytes=new TextEncoder().encode(raw);
+    const prev=new Int32Array(65536);prev.fill(-1);
+    const out=[];
+    const hash=i=>((bytes[i]*251+bytes[i+1])*251+bytes[i+2])&65535;
+    for(let i=0;i<bytes.length;){
+      const flagsAt=out.length;out.push(0);
+      let flags=0;
+      for(let bit=0;bit<8&&i<bytes.length;bit++){
+        let n=0,off=0;
+        if(i+2<bytes.length){
+          const h=hash(i),p=prev[h];
+          if(p>=0&&i-p<=65535){
+            const max=Math.min(258,bytes.length-i);
+            while(n<max&&bytes[p+n]===bytes[i+n])n++;
+            if(n>=4)off=i-p;
+          }
+        }
+        if(off){
+          flags|=1<<bit;out.push(off&255,off>>>8,n-3);
+          for(let j=0;j<n;j++)if(i+j+2<bytes.length)prev[hash(i+j)]=i+j;
+          i+=n;
+        }else{
+          if(i+2<bytes.length)prev[hash(i)]=i;
+          out.push(bytes[i++]);
+        }
+      }
+      out[flagsAt]=flags;
+    }
+    return prefix+bytes.length+':'+out.length+':'+checksum(bytes)+':'+pack(out);
+  }
+  function decode(raw){
+    if(typeof raw!=='string'||!raw.startsWith(prefix))return raw;
+    const m=/^SIGPMS80:LZ1:(\d+):(\d+):(\d+):/.exec(raw);
+    if(!m)throw Error('Invalid FIX80 cache header');
+    const size=Number(m[1]), length=Number(m[2]), check=Number(m[3]);
+    if(!Number.isSafeInteger(size)||size<0||size>100000000||!Number.isInteger(check)||check<0||check>4294967295)throw Error('Invalid FIX80 cache size');
+    const input=unpack(raw.slice(m[0].length),length),bytes=new Uint8Array(size);
+    let i=0,j=0;
+    while(i<input.length&&j<size){
+      const flags=input[i++];
+      for(let bit=0;bit<8&&j<size;bit++){
+        if(flags&(1<<bit)){
+          if(i+3>input.length)throw Error('Truncated FIX80 backreference');
+          const off=input[i++]|(input[i++]<<8),n=input[i++]+3;
+          if(off===0||off>j||j+n>size)throw Error('Invalid FIX80 backreference');
+          for(let k=0;k<n;k++){bytes[j]=bytes[j-off];j++;}
+        }else{
+          if(i>=input.length)throw Error('Truncated FIX80 literal');
+          bytes[j++]=input[i++];
+        }
+      }
+    }
+    if(i!==input.length||j!==size||checksum(bytes)!==check)throw Error('FIX80 cache integrity check failed');
+    return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  }
+  function prepare(key,plain){
+    if(!keys.has(key)||plain.length<min)return plain;
+    // Avoid changing unexpected/non-array storage content.
+    if(!Array.isArray(JSON.parse(plain)))return plain;
+    const coded=encode(plain);
+    return coded.length<plain.length&&decode(coded)===plain?coded:plain;
+  }
+  // Replacing a localStorage value is atomic per key. Never remove the old value
+  // to make space, and never turn a failed decode into an empty sales array.
+  Storage.prototype.getItem=function(key){
+    const raw=nativeGet.call(this,key);
+    return this===ls&&keys.has(String(key))?decode(raw):raw;
+  };
+  Storage.prototype.setItem=function(key,value){
+    const k=String(key);
+    if(this!==ls||!keys.has(k))return nativeSet.call(this,key,value);
+    const old=nativeGet.call(ls,k);
+    if(old?.startsWith(prefix))decode(old); // fail closed if existing data is corrupt
+    const plain=String(value);
+    try{return nativeSet.call(ls,k,old?.startsWith(prefix)||needsCompaction()?prepare(k,plain):plain);}
+    catch(e){if(!isQuota(e))throw e;compact();return nativeSet.call(ls,k,prepare(k,plain));}
+  };
+  function compact(){
+    let saved=0;
+    for(const key of keys){
+      const raw=nativeGet.call(ls,key);
+      if(raw===null)continue;
+      const plain=decode(raw), smaller=prepare(key,plain);
+      if(smaller.length<raw.length){
+        nativeSet.call(ls,key,smaller);
+        saved+=raw.length-smaller.length;
+      }
+    }
+    return saved;
+  }
+  function commitOnce(entries,force){
+    const compress=force||needsCompaction();
+    const changes=entries.map(([key,value])=>{
+      const before=nativeGet.call(ls,key);
+      if(keys.has(key)&&before?.startsWith(prefix))decode(before);
+      const plain=String(value);
+      const after=compress||before?.startsWith(prefix)?prepare(key,plain):plain;
+      return {key,before,after,delta:after.length-(before?.length||0)};
+    }).filter(x=>x.before!==x.after).sort((a,b)=>a.delta-b.delta);
+    const done=[];
+    try{
+      for(const x of changes){nativeSet.call(ls,x.key,x.after);done.push(x);}
+    }catch(error){
+      // Undo successful writes, largest decreases first, so rollback can fit.
+      const undo=done.slice().sort((a,b)=>a.delta>b.delta?-1:a.delta<b.delta?1:0);
+      let restored=true;
+      for(const x of undo){
+        try{
+          if(x.before===null)nativeRemove.call(ls,x.key);
+          else nativeSet.call(ls,x.key,x.before);
+        }catch(e){restored=false;console.error('FIX80 settlement cache rollback failed',x.key,e);}
+      }
+      const failure=new Error(error?.message||String(error));
+      failure.name=error?.name||'Error';failure.fix80Restored=restored;
+      throw failure;
+    }
+  }
+  function commit(entries){
+    try{return commitOnce(entries,false);}
+    catch(e){
+      if(!isQuota(e)||e.fix80Restored!==true)throw e;
+      // The first attempt fully rolled back. Try again with compacted caches.
+      // No invoice or payment is recreated; exact same values are retried.
+      compact();
+      return commitOnce(entries,true);
+    }
+  }
+  window.signatureFix80Storage={compact,commit,isManaged:key=>keys.has(String(key))};
+  try{if(needsCompaction())compact();}catch(e){console.error('FIX80: cache compaction not completed; existing records preserved',e);}
+})();
+</script>
 <!-- FIX79 TEST: per-menu-item AUTO/KOT/BOT print destination. No live printer configuration changes. -->
 <!-- FIX70: Accounting snapshot/revenue helpers moved to shared scope for POS Void/Refund. TEST ONLY. -->\n<!-- Daily Revenue tax preview v7: merges current property and active config to avoid stale disabled flags masking enabled tax settings. Preview only; does not post accounting. -->\n<!-- Daily Revenue tax preview v6: uses global getProperty(currentPropertyId), normalizes boolean settings, and falls back to loaded tax controls only when saved fields are absent. -->\n<!-- Daily Revenue tax preview v5: selected property config with active settings fallback. Preview only. -->\n<!-- Daily Revenue tax preview v4: reads saved tax settings from selected property record. Preview only. -->\n<!-- Daily Revenue tax preview v3: reads loaded tax controls. Preview only; not full POS/Folio/GL integration. -->
 <!-- Daily Revenue tax preview v2: use central tax configuration for selected property. Preview only; does not mutate source transactions. -->
@@ -26,8 +202,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — FIX78 Dhalaya BOT Routing TEST</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX78_Dhalaya_BOT_Routing_TEST">
+<title>Signature PMS — FIX80 Storage Quota Recovery TEST</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX80_Storage_Quota_Recovery_TEST">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -3151,7 +3327,7 @@ const MASTER_PROPERTY_NEUTRAL=true;
 
 const APP_NAME="Signature PMS";
 const APP_EDITION="Hotel Edition";
-const APP_VERSION="2.1.475-FIX49";
+const APP_VERSION="2.1.475-FIX80";
 
 let properties=[];
 let currentPropertyId=null;
@@ -3379,8 +3555,12 @@ function escapeHtml(value){
 function readArray(key){
     try{
         const value=JSON.parse(localStorage.getItem(key)||"[]");
+        if(window.signatureFix80Storage?.isManaged(key)&&!Array.isArray(value))throw Error('Invalid POS cache: '+key);
         return Array.isArray(value)?value:[];
-    }catch(e){ return []; }
+    }catch(e){
+        if(window.signatureFix80Storage?.isManaged(key))throw e;
+        return [];
+    }
 }
 
 function ensurePropertyShape(p){
@@ -14146,6 +14326,10 @@ async function settleFNBTable(){
  // Review the current order without scheduling a stale OPEN cloud write.
  const order={...t,items:posOrder.map(i=>({...i,sentQty:Number(i.sentQty||0)})),ticketHistory:(t.ticketHistory||[]).map(h=>({...h,items:(h.items||[]).map(i=>({...i}))}))};
  if(!order.items.length){alert('Table has no items.');return;}
+ // FIX80: A prior local/cloud sale for this exact table session must not be paid again.
+ if(order.printSessionId && (sales||[]).some(x=>String(x.propertyId||'')===propertyId&&String(x.tableId||'')===tableId&&String(x.tableSessionId||'')===String(order.printSessionId))){
+   alert('An invoice already exists for this table session. Refresh the table and invoice lists; do not take payment again.');return;
+ }
  // FIX45: A no-printer hotel must not depend on a physical KOT/BOT device to settle.
  // Digital / invoice-only orders may be recorded at settlement, with explicit
  // NOT PRINTED history. Printer-enabled properties retain their existing guard.
@@ -14229,8 +14413,23 @@ async function settleFNBTable(){
    }
    const closedTable={...order,items:[],itemVoidHistory:[],status:'Available',printSessionId:'',closedPrintSessionId:order.printSessionId||'',kotNo:0,botNo:0,customerType:'Walk-In',guestId:'',guestName:'',paymentMethod:'Cash',posDiscountLKR:0,posDiscountReason:'',posDiscountBy:'',propertyId,lastSaleId:saleId,lastInvoiceNo:invoiceNo};
    const tableIndex=fnbTables.findIndex(x=>String(x.id)===tableId);
+   if(tableIndex<0)throw Error('Selected table no longer exists.');
    fnbTables[tableIndex]=closedTable;
-   saveData();
+   const cache=window.signatureFix80Storage;
+   if(!cache)throw Error('FIX80 storage handler unavailable.');
+   const merged=(key,rows)=>{
+     const other=readArray(key).filter(x=>String(x?.propertyId??'')!==propertyId);
+     return JSON.stringify(other.concat(rows.map(x=>({...x,propertyId}))));
+   };
+   // Settlement changes only these four property-scoped arrays. Prepare all
+   // encoded values and write shrinking keys first; if any write fails restore
+   // the exact previous storage values before releasing the flight lock.
+   cache.commit([
+     [STORAGE.sales,merged(STORAGE.sales,sales)],
+     [STORAGE.payments,merged(STORAGE.payments,payments)],
+     [STORAGE.folios,merged(STORAGE.folios,folios)],
+     [STORAGE.fnbTables,merged(STORAGE.fnbTables,fnbTables)]
+   ]);
    saved=true;
    if(String(currentPropertyId)===propertyId&&String(activeFNBTableId)===tableId){
      activeFNBTableId='';window.__signatureActiveFNBTableNo='';posOrder=[];
@@ -14260,9 +14459,8 @@ async function settleFNBTable(){
    console.error('F&B settlement failed',e);
    if(!saved){
      sales.splice(0,sales.length,...before.sales);payments.splice(0,payments.length,...before.payments);folios.splice(0,folios.length,...before.folios);fnbTables.splice(0,fnbTables.length,...before.tables);
-     let restored=true;try{saveData();}catch(restoreError){restored=false;console.error('F&B settlement rollback needs review',restoreError);}
-     if(!restored){preventRetry=true;alert('The browser could not save this settlement. Keep this page open and review invoice/payment records before taking payment again. '+e.message);return;}
-     alert('The settlement was not completed. The table is still open. '+e.message);
+     if(e.fix80Restored===false){preventRetry=true;alert('The browser could not safely roll back this settlement. KEEP THIS PAGE OPEN. Ask Admin to reconcile this invoice/payment and table before retrying. Do not take the payment again. '+e.message);return;}
+     alert('The settlement was not completed. The table is still open. Existing records were retained. Check whether the guest already paid before retrying. '+e.message);
    }else alert('The invoice was saved and the table closed, but a follow-up operation failed. Check the Restaurant Invoices list; do not take this payment again. '+e.message);
  }finally{
    if(!preventRetry)signatureFNBSettlementFlights.delete(flightKey);
@@ -25671,7 +25869,10 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
     const ids=new Set(selected.keys());
     const keep=payments.filter(x=>!same(x)||!ids.has(String(x.id)));
     payments.splice(0,payments.length,...keep,...selected.values());
-    try{localStorage.setItem('signature_pms_payments',JSON.stringify(payments));}catch(e){}
+    try{
+      const other=readArray(STORAGE.payments).filter(x=>!same(x));
+      localStorage.setItem(STORAGE.payments,JSON.stringify(other.concat(payments.filter(same))));
+    }catch(e){console.warn('F&B payment cache save pending:',e);}
   }
   let lastInvoiceFingerprint='';
   function invoiceFingerprint(){
