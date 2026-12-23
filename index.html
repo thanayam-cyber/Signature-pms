@@ -1,3 +1,5 @@
+<!-- FIX87 TEST: validated FIX84 right plus order-only Open Item; no FIX85/86 recovery changes. -->
+<!-- FIX84 TEST: Back to Tables optional KOT/BOT bypass right; supplied live FIX82 base. No print, payment or storage changes. -->
 <!-- FIX82 TEST HOTFIX: FIX80 live base only. Property-scoped print outbox/receipt queue lossless storage recovery. FIX81 features NOT included. -->
 <!-- FIX78 TEST: Dhalaya only Mocktails/Milkshakes BOT routing; FIX77 manual split retained. STAGING ONLY. -->
 <!-- FIX57: Per-order-line item price override + kitchen remark, based on supplied FIX56. -->
@@ -233,8 +235,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — FIX82 Printer Queue Storage Recovery TEST</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX82_Printer_Queue_Storage_Recovery_TEST">
+<title>Signature PMS — FIX87 Back to Tables &amp; Open Item TEST</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX87_Back_To_Tables_Open_Item_TEST">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -1463,6 +1465,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
       </div>
       <div id="posLegacyControls" style="display:none"><select id="posCustomerType" onchange="renderPOSCustomerMode()"><option value="In-House">In-House</option><option value="Walk-In">Walk-In</option></select><div id="posGuestWrap"><select id="posGuest"></select></div><div id="posWalkInWrap"><input id="posWalkInName"/></div><select id="posPaymentMethod"><option value="Room Charge">Room Charge</option><option value="Cash">Cash</option><option value="Card">Card</option><option value="Bank Transfer">Bank Transfer</option><option value="Online Payment">Online Payment</option><option value="Other">Other</option></select></div>
       <div id="posMenuRule"></div>
+      <div style="display:flex;justify-content:flex-end;margin:4px 0 8px"><button id="sigOpenItemButton" type="button" class="btn btn-primary btn-small" style="display:none" onclick="signaturePOSOpenItemShow()">+ Open Item</button></div>
       <div id="posMenuCategories" class="pos-category-tabs" aria-label="Menu categories"></div>
       <div class="pos-menu" id="posMenu"><div class="empty">Select a table to view the menu.</div></div>
       <div id="posOrder" style="display:none" aria-hidden="true"></div><div id="posTotal" style="display:none">LKR 0.00</div>
@@ -1484,6 +1487,24 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div id="signatureFNBRoomPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestRoom">Room / Checked-in Guest</label><select id="signatureFNBGuestRoom"><option value="">Select Room / Guest</option></select></div>
 <div id="signatureFNBWalkPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestName">Guest Name (optional)</label><input id="signatureFNBGuestName" maxlength="150" placeholder="Enter guest name (optional)"></div>
 <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-secondary" type="button" onclick="signatureFNBGuestCancel()">Cancel</button><button class="btn btn-primary" type="button" onclick="signatureFNBGuestConfirm()">Open Table &amp; Menu</button></div></div></div>
+<div class="modal" id="signaturePOSOpenItemModal" role="dialog" aria-modal="true" aria-labelledby="sigOpenItemTitle">
+ <div class="modal-box" style="max-width:520px">
+  <div class="modal-header"><h3 id="sigOpenItemTitle">Add Open Item</h3><button type="button" class="close-btn" aria-label="Close" onclick="signaturePOSOpenItemClose()">×</button></div>
+  <p id="sigOpenItemContext" style="color:#64748b;margin:0 0 12px"></p>
+  <form onsubmit="event.preventDefault();signaturePOSOpenItemSubmit()">
+   <div class="form-grid">
+    <div class="form-group full"><label for="sigOpenItemName">Item name</label><input id="sigOpenItemName" maxlength="100" placeholder="e.g. Special Seafood Platter" required></div>
+    <div class="form-group"><label for="sigOpenItemPrice">Unit price (LKR)</label><input id="sigOpenItemPrice" inputmode="decimal" type="text" placeholder="0.00" required></div>
+    <div class="form-group"><label for="sigOpenItemQty">Quantity</label><input id="sigOpenItemQty" type="number" min="1" max="999" step="1" value="1" required></div>
+    <div class="form-group full"><label for="sigOpenItemStation">Print destination</label><select id="sigOpenItemStation" required><option value="">Select KOT / BOT</option><option value="KOT">Kitchen (KOT)</option><option value="BOT">Bar (BOT)</option></select></div>
+    <div class="form-group full"><label for="sigOpenItemNotes">Special remarks (optional)</label><textarea id="sigOpenItemNotes" rows="2" maxlength="240"></textarea></div>
+   </div>
+   <p style="color:#64748b;font-size:12px">This item belongs to this order only. Normal tax and service charge rules apply. No recipe or stock deduction is created automatically.</p>
+   <p id="sigOpenItemError" role="alert" style="color:#b91c1c;font-size:13px"></p>
+   <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-secondary" type="button" onclick="signaturePOSOpenItemClose()">Cancel</button><button class="btn btn-primary" type="submit">Add to Order</button></div>
+  </form>
+ </div>
+</div>
 <!-- PAYMENTS -->
 <section class="page" id="payments">
 <div class="section">
@@ -3358,7 +3379,7 @@ const MASTER_PROPERTY_NEUTRAL=true;
 
 const APP_NAME="Signature PMS";
 const APP_EDITION="Hotel Edition";
-const APP_VERSION="2.1.477-FIX82";
+const APP_VERSION="2.1.482-FIX87";
 
 let properties=[];
 let currentPropertyId=null;
@@ -3422,7 +3443,7 @@ const ACTION_PERMISSION_GROUPS={
   ["housekeeping.room_status","Update room cleaning status"],["housekeeping.oos","Set rooms OOO/OOS"],["housekeeping.roster","Assign daily cleaning rosters"],["housekeeping.minibar","Log minibar consumption / post to folio"],["housekeeping.lost_found","Manage Lost & Found"],["maintenance.manage","Create/assign/resolve maintenance tickets"]
  ],
  "POS / Outlet":[
-  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
+  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.open_item","Add Open Item (Custom Price)"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.back_without_kotbot","Allow Back to Tables Without Sending KOT/BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
  ],
  "Cashiering":[
   ["cashier.shift_openclose","Open / close cashier shift and cashier day"],["cashier.reconcile","Cash count / physical cash reconciliation / variance"],["cashier.petty_cash","Petty cash expenses / payouts"]
@@ -3454,7 +3475,36 @@ function getUserPermissions(user=currentUser){
         actions:[...new Set(Array.isArray(user?.permissions?.actions)?user.permissions.actions:[])]
     };
 }
+/* FIX84: scope just the new bypass right to explicit allowed rows. */
+function signatureFNBBackOverridePropertyIds(rows,action="back_without_kotbot"){
+    return [...new Set((Array.isArray(rows)?rows:[]).filter(r=>
+        r?.module==='pos' && r.action===action &&
+        r.allowed===true && r.property_id && String(r.property_id)!=='all'
+    ).map(r=>String(r.property_id)))];
+}
+function signatureFNBBackOverrideAllowed(user=currentUser){
+    if(!user || !currentPropertyId || user.active===false)return false;
+    if(String(user.role||'').trim().toLowerCase()==='admin')return true;
+    const p=String(currentPropertyId);
+    // Cloud permissions are authoritative for the property. Never infer a
+    // grant from a different property's action list or a stale legacy session.
+    if(user.cloudManaged)
+        return Array.isArray(user.posBackOverridePropertyIds) && user.posBackOverridePropertyIds.includes(p);
+    const assigned=Array.isArray(user.propertyId)?user.propertyId:[user.propertyId];
+    return assigned.map(String).includes(p) && Array.isArray(user.permissions?.actions) &&
+        user.permissions.actions.includes('pos.back_without_kotbot');
+}
+function signaturePOSOpenItemRightAllowed(user=currentUser){
+    if(!user||!currentPropertyId||user.active===false)return false;
+    if(String(user.role||'').trim().toLowerCase()==='admin')return true;
+    const p=String(currentPropertyId);
+    if(user.cloudManaged)return Array.isArray(user.posOpenItemPropertyIds)&&user.posOpenItemPropertyIds.includes(p);
+    const assigned=Array.isArray(user.propertyId)?user.propertyId:[user.propertyId];
+    return assigned.map(String).includes(p)&&Array.isArray(user.permissions?.actions)&&user.permissions.actions.includes('pos.open_item');
+}
 function hasActionPermission(permission,user=currentUser){
+    if(permission==='pos.open_item')return signaturePOSOpenItemRightAllowed(user);
+    if(permission==='pos.back_without_kotbot')return signatureFNBBackOverrideAllowed(user);
     if(!user)return false;
     if(String(user.role||'').trim().toLowerCase()==='admin')return true;
     const stored=user?.permissions?.actions;
@@ -13713,6 +13763,7 @@ function signaturePOSMergeTable(){
  signaturePOSSaveMovedTables([target,source]);try{logAudit('POS_TABLE_MERGE',target.id,'Merged '+originalName+' into '+target.name+' (printed receipt history preserved)',currentPropertyId);}catch(e){}
 }
 function refreshFNBTableService(){
+ signaturePOSOpenItemVisibility(fnbTableById(activeFNBTableId));
  const g=document.getElementById("fnbTableGrid"),p=document.getElementById("fnbActiveTablePanel");if(!g||!p)return;
  if(!fnbTables.length){fnbTables=defaultFNBTableList();saveFNBTableData();}
  g.innerHTML=!hasActionPermission('pos.view_tables')?'<div class="empty">Restaurant Tables permission is required.</div>':fnbTables.map(t=>{const open=t.status==="Open",pax=Math.max(1,Number(t.pax||2));return `<button type="button" class="pos-table-card ${open?'is-open':''} ${String(t.id)===String(activeFNBTableId)?'is-selected':''}" onclick="selectFNBTable('${escapeHtml(t.id)}')"><strong>${escapeHtml(t.name||('Table '+t.tableNo))}</strong><span>${open?'OPEN':'AVAILABLE'}</span><small>${pax} Pax${open?' · '+signatureFNBBillMoney(signatureFNBTableBill(t).total):''}</small></button>`}).join("");
@@ -13732,6 +13783,93 @@ function refreshFNBTableService(){
  <button class="btn pos-settle-btn" id="fnbPayCloseTable" type="button" onclick="settleFNBTable()" ${!canSettle||!t.items.length||signatureFNBSettlementFlights.has(String(currentPropertyId)+":"+String(t.id))?"disabled":""}>Pay &amp; Close Table</button>${!canSettle?'<p class="pos-billing-note">Close Table / Settle Bill permission is required for this action.</p>':""}<div class="pos-ticket-note">${['digital','invoice_only'].includes(signaturePrintRouteConfig().profile)?'Digital KOT/BOT: No printer needed to close. Use View Bill / PDF to share with guest; share kitchen/bar order screenshot manually. Unsaved quantities are recorded as NOT PRINTED at settlement.':'KOT / BOT sends only new quantities. Previously accepted tickets reuse their saved job ID on retry.'}</div><div id="fnbDirectPrintStatus" role="status" style="font-size:12px;padding:8px 0">${signaturePrintTableStatus(t)}</div><details class="pos-ticket-history"><summary>KOT / BOT History</summary>${hasActionPermission("pos.history")?fnbTicketHistoryHtml(t):'<div class="empty">KOT / BOT History access has not been assigned to this user.</div>'}</details>`;
  const hint=document.getElementById('posSelectionHint');if(hint)hint.textContent='Ordering on '+(t.name||('Table '+t.tableNo));
 }
+/* FIX87: an ad-hoc, priced order line. Never creates or edits a menu item. */
+let signaturePOSOpenItemContext=null;
+function signaturePOSIsOpenItem(item){
+ return !!item&&(item.openItem===true||String(item.id||'').startsWith('open_item_'));
+}
+function signaturePOSOpenItemAllowed(){
+ return !!currentUser&&currentUser.active!==false&&!!currentPropertyId&&canAccessPage('pos')&&
+   hasActionPermission('pos.add_items')&&hasActionPermission('pos.open_item');
+}
+function signaturePOSOpenItemInFlight(propertyId,tableId){
+ const key=propertyId+':'+tableId;
+ return signatureFNBSettlementFlights.has(key)||signaturePrintFlights.has(key)||signatureFNBMoveFlights.has(key);
+}
+function signaturePOSOpenItemScope(){
+ if(!signaturePOSOpenItemAllowed())throw Error('Access denied. Add Items and Add Open Item rights are required for this property.');
+ const propertyId=String(currentPropertyId),tableId=String(activeFNBTableId||'');
+ const table=tableId?fnbTableById(tableId):null;
+ if(!table||table.status!=='Open'||String(table.propertyId||propertyId)!==propertyId||!Array.isArray(table.items))throw Error('Open a table first.');
+ const outlet=getCurrentPOSOutlet();
+ if(!outlet||outlet.active===false)throw Error('Select an active restaurant / outlet.');
+ if(signaturePOSOpenItemInFlight(propertyId,tableId))throw Error('A print, move or payment is in progress. Wait for it to finish.');
+ return {propertyId,tableId,table,outlet,outletId:String(outlet.id),session:String(table.printSessionId||''),user:currentUser};
+}
+function signaturePOSOpenItemValues(name,price,qty,station,notes,rate){
+ name=String(name??'').trim();
+ if(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name))throw Error('Enter an item name (1–100 characters; no control characters).');
+ const raw=String(price??'').trim();
+ if(!/^\d+(?:\.\d{1,2})?$/.test(raw)||Number(raw)<=0||Number(raw)>10000000)throw Error('Enter a positive LKR unit price, up to two decimal places (max 10,000,000).');
+ const quantity=String(qty??'').trim();
+ if(!/^\d+$/.test(quantity)||Number(quantity)<1||Number(quantity)>999)throw Error('Enter a whole quantity from 1 to 999.');
+ if(!['KOT','BOT'].includes(station))throw Error('Select Kitchen (KOT) or Bar (BOT).');
+ const r=Number(rate);
+ if(!Number.isFinite(r)||r<=0||!Number.isFinite(Number(raw)/r)||Number(raw)/r<=0)throw Error('Invalid property posting rate.');
+ return {name,unitPriceLKR:Number(raw),price:Number(raw)/r,qty:Number(quantity),station,notes:signaturePOSRemarkValue(notes)};
+}
+function signaturePOSOpenItemClose(){
+ signaturePOSOpenItemContext=null;
+ document.getElementById('signaturePOSOpenItemModal')?.classList.remove('show');
+}
+function signaturePOSOpenItemShow(){
+ try{
+  const scope=signaturePOSOpenItemScope();
+  signaturePOSOpenItemContext=scope;
+  const d=id=>document.getElementById('sigOpenItem'+id);
+  d('Context').textContent=(scope.table.name||'Table '+scope.table.tableNo)+' · '+scope.outlet.name;
+  d('Name').value='';d('Price').value='';d('Qty').value='1';d('Station').value='';d('Notes').value='';d('Error').textContent='';
+  document.getElementById('signaturePOSOpenItemModal').classList.add('show');
+  d('Name').focus();
+ }catch(e){signaturePOSOpenItemClose();alert(e.message||String(e));}
+}
+function signaturePOSOpenItemSubmit(){
+ const d=id=>document.getElementById('sigOpenItem'+id);
+ const error=d('Error');error.textContent='';
+ let scope,values;
+ try{
+  scope=signaturePOSOpenItemScope();
+  const old=signaturePOSOpenItemContext;
+  if(!old||scope.propertyId!==old.propertyId||scope.tableId!==old.tableId||scope.outletId!==old.outletId||scope.session!==old.session||scope.table!==old.table||scope.user!==old.user)throw Error('The property, table, outlet or session changed. Cancel and reopen Open Item.');
+  values=signaturePOSOpenItemValues(d('Name').value,d('Price').value,d('Qty').value,d('Station').value,d('Notes').value,posRate());
+  const line={
+   id:'open_item_'+signaturePrintNewId(),openItem:true,name:values.name,
+   category:values.station==='BOT'?'Open Beverage':'Open Food',
+   printDestination:values.station,price:values.price,qty:values.qty,sentQty:0,
+   rateType:document.getElementById('posRateType')?.value||'Local',
+   outletId:scope.outlet.id,outletName:scope.outlet.name,
+   notes:values.notes,specialInstructions:values.notes,
+   openItemAddedBy:String(currentUser?.username||currentUser?.email||''),
+   openItemAddedAt:new Date().toISOString()
+  };
+  // Refuse to discard a draft left unsaved by an earlier storage failure.
+  if(!signatureFNBBackSameOrder(scope.table.items,posOrder))throw Error('The current order and saved table do not match. Refresh/review before adding.');
+  const oldItems=scope.table.items,oldOrder=posOrder;
+  scope.table.items=oldItems.concat(line);posOrder=scope.table.items.map(x=>({...x}));
+  try{saveFNBTableData();}
+  catch(e){scope.table.items=oldItems;posOrder=oldOrder;throw Error('Order not saved. '+(e.message||e));}
+  // The local write succeeded. Cloud publication follows the existing table workflow.
+  signaturePOSOpenItemClose();
+  try{logAudit('POS_OPEN_ITEM',line.id,'Table '+scope.table.tableNo+' / '+line.name+' / LKR '+values.unitPriceLKR.toFixed(2)+' × '+values.qty+' / '+values.station,scope.propertyId);}catch(e){console.warn('Open item audit:',e);}
+  try{renderPOSOrder();refreshFNBTableService();}catch(e){console.warn('Open item saved; refresh display:',e);alert('Open item saved on this device. Refresh the order display before adding it again.');}
+  return true;
+ }catch(e){error.textContent=e.message||String(e);return false;}
+}
+function signaturePOSOpenItemVisibility(table){
+ const button=document.getElementById('sigOpenItemButton');
+ if(button)button.style.display=table?.status==='Open'&&signaturePOSOpenItemAllowed()?'':'none';
+}
+
 /* FIX46: Item-level special instructions are stored on the order line, sent
    to the existing ESC/POS local service and copied into digital ticket history.
    The cashier may not silently rewrite a ticket already sent to Kitchen/Bar. */
@@ -13767,6 +13905,7 @@ function signaturePOSModifyPrice(id){
  }
  const t=fnbTableById(activeFNBTableId),i=(t?.items||[]).find(x=>String(x.id)===String(id));
  if(!t||!i||t.status!=='Open'){alert('Select an open table item first.');return false;}
+ if(signaturePOSIsOpenItem(i)&&!hasActionPermission('pos.open_item')){alert('Add Open Item permission is required to modify an open item price.');return false;}
  if(Number(i.sentQty||0)>0){alert('This item was already sent to KOT/BOT. Its price cannot be changed. Add a separate unsent item instead.');return false;}
  if(signatureHasPendingTablePrint(id)||signatureHasPendingTablePrint(null)){
    alert('A print job is pending for this table. Resolve its KOT/BOT status before modifying prices.');return false;
@@ -13804,7 +13943,7 @@ function signaturePOSModifyPrice(id){
  // A modified item must not merge with subsequent taps of the normal menu item.
  if(i.priceOverride && String(i.id)===String(i.menuItemId||i.id)){
    i.menuItemId=i.menuItemId||i.id;
-   i.id=signaturePrintNewId();
+   i.id=(signaturePOSIsOpenItem(i)?'open_item_':'')+signaturePrintNewId();
  }
  posOrder=t.items.map(x=>({...x}));
  saveFNBTableData();renderPOSOrder();refreshFNBTableService();
@@ -13815,11 +13954,12 @@ function signaturePOSAddRemarkVariant(id){
  if(!hasActionPermission('pos.add_items')||!hasActionPermission('pos.edit_quantity')){alert('Access denied. Add Items and Edit Order permissions are required.');return;}
  const t=fnbTableById(activeFNBTableId),source=(t?.items||[]).find(x=>String(x.id)===String(id));
  if(!t||!source){alert('Select an order item first.');return;}
+ if(signaturePOSIsOpenItem(source)&&!hasActionPermission('pos.open_item')){alert('Add Open Item permission is required to create a separate open item.');return;}
  if(signatureHasPendingTablePrint(id)){alert('Resolve pending KOT/BOT delivery before creating a separate item.');return;}
  const answer=prompt('Special Remarks for a SEPARATE '+source.name+' (quantity 1):\nExamples: Extra Spicy / Normal / No Onion','');
  if(answer===null)return;
  let notes;try{notes=signaturePOSRemarkValue(answer);}catch(e){alert(e.message);return;}
- const item={...source,id:signaturePrintNewId(),menuItemId:source.menuItemId||source.id,qty:1,sentQty:0,notes,specialInstructions:notes};
+ const item={...source,id:(signaturePOSIsOpenItem(source)?'open_item_':'')+signaturePrintNewId(),menuItemId:source.menuItemId||source.id,qty:1,sentQty:0,notes,specialInstructions:notes};
  delete item.printLineId;
  t.items.push(item);t.status='Open';posOrder=t.items.map(x=>({...x}));saveFNBTableData();renderPOSOrder();refreshFNBTableService();
 }
@@ -13881,6 +14021,9 @@ function selectFNBTable(id, initialGuest=null){
  if(!currentUser){showLoginScreen();return;}
  if(!canAccessPage("pos")){alert("Access denied. Restaurant POS has not been assigned to your user account.");return;}
  if(!hasActionPermission("pos.view_tables")){alert("Access denied. View Restaurant Tables has not been assigned to your user account.");return;}
+ if(activeFNBTableId && String(activeFNBTableId)!==String(id)){
+   const blocked=signatureFNBBackBlockReason();if(blocked){alert(blocked);return;}
+ }
  /* Open the clicked table immediately from the current table map. Do NOT wait
     for a cloud round-trip here: a slow / stale cloud response could leave some
     table buttons looking clickable but without an active table. */
@@ -13913,7 +14056,38 @@ function selectFNBTable(id, initialGuest=null){
    }).catch(e=>console.warn("F&B background cloud refresh failed:",e));
  }
 }
-function closeFNBTableSelection(){activeFNBTableId="";window.__signatureActiveFNBTableNo="";posOrder=[];document.getElementById("pos")?.classList.remove("pos-order-active");document.getElementById("pos")?.classList.add("pos-table-first");renderPOSOrder();refreshFNBTableService();}
+/* FIX84: use the user right only for leaving a table with an unsent draft.
+   Do not send, cancel, acknowledge or change a ticket or settle the bill. */
+function signatureFNBBackSameOrder(a,b){
+ if(!Array.isArray(a)||!Array.isArray(b))return false;
+ const canonical=rows=>JSON.stringify(rows.map(i=>({...i,sentQty:Number(i.sentQty||0)})),(k,v)=>
+   v && typeof v==='object' && !Array.isArray(v)
+     ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])) : v);
+ return canonical(a)===canonical(b);
+}
+function signatureFNBBackBlockReason(){
+ if(!activeFNBTableId)return '';
+ const propertyId=String(currentPropertyId||''),tableId=String(activeFNBTableId),flightKey=propertyId+':'+tableId;
+ if(signatureFNBSettlementFlights.has(flightKey))return 'Table settlement is in progress. Please wait.';
+ if(signaturePrintFlights.has(flightKey))return 'KOT / BOT is being sent. Wait for the result before returning to Tables.';
+ const t=fnbTableById(tableId);
+ const items=Array.isArray(posOrder)?posOrder:(t?.items||[]);
+ const unsent=row=>Array.isArray(row)&&row.some(i=>Number(i.qty||0)>Number(i.sentQty||0));
+ if(!unsent(items)&&!unsent(t?.items))return '';
+ if(!hasActionPermission('pos.back_without_kotbot'))
+   return 'This table has unsent KOT / BOT items. Send the order before returning to Tables, or ask an administrator to grant Allow Back to Tables Without Sending KOT/BOT.';
+ // The exception may leave a SAVED open order only. If storage failed during
+ // a prior item edit, retain the screen and current draft instead of losing it.
+ try{
+   if(!propertyId||!t||t.status!=='Open'||!signatureFNBBackSameOrder(t.items,items))
+     return 'The current order has not been saved completely. Keep this table open and contact your administrator.';
+   const saved=readArray(STORAGE.fnbTables).find(x=>String(x?.propertyId||'')===propertyId&&String(x?.id)===tableId);
+   if(!saved||saved.status!=='Open'||!signatureFNBBackSameOrder(saved.items,items))
+     return 'The current order is not safely saved on this device. Keep this table open; do not clear browser data. Ask your administrator to recover the draft.';
+ }catch(e){return 'The saved order could not be verified. Keep this table open and contact your administrator.';}
+ return '';
+}
+function closeFNBTableSelection(){const blocked=signatureFNBBackBlockReason();if(blocked){alert(blocked);return false;}activeFNBTableId="";window.__signatureActiveFNBTableNo="";posOrder=[];document.getElementById("pos")?.classList.remove("pos-order-active");document.getElementById("pos")?.classList.add("pos-table-first");renderPOSOrder();refreshFNBTableService();}
 function syncFNBActiveTable(){const t=fnbTableById(activeFNBTableId);if(!t)return false;t.items=posOrder.map(i=>({...i,sentQty:Number(i.sentQty||0)}));t.status="Open";saveFNBTableData();return true;}
 function updateFNBTableGuestMode(){if(!hasActionPermission('pos.open_table'))return;const t=fnbTableById(activeFNBTableId);if(!t)return;t.customerType=document.getElementById("fnbTableCustomerType")?.value||"Walk-In";if(t.customerType!=="In-House"){t.guestId="";t.guestName="";if(t.paymentMethod==="Room Charge")t.paymentMethod="Cash";}saveFNBTableData();refreshFNBTableService();}
 function updateFNBTableGuest(){if(!hasActionPermission('pos.open_table'))return;const t=fnbTableById(activeFNBTableId);if(!t)return;const type=document.getElementById("fnbTableCustomerType")?.value||"Walk-In";t.customerType=type;if(type==="In-House"){t.guestId=document.getElementById("fnbTableGuest")?.value||"";t.guestName=reservations.find(r=>String(r.id)===String(t.guestId))?.guestName||"";}else t.guestName=String(document.getElementById("fnbTableWalkName")?.value||"").trim();saveFNBTableData();}
@@ -14423,7 +14597,7 @@ async function settleFNBTable(){
    const invoiceNo=nextPOSInvoiceNo(),bizDate=cashierBusinessDate();
    const taxBreakdown={subtotal:bill.subtotal,discount:bill.discount,serviceCharge:bill.serviceCharge,serviceChargeRate:bill.serviceChargeRate,tax:bill.tax,vatRate:bill.vatRate,total:bill.total,taxApplied:bill.taxApplied,serviceChargeEnabled:bill.serviceChargeEnabled,vatEnabled:bill.vatEnabled,calculationCurrency:'LKR'};
    const sale={id:saleId,invoiceNo,businessDate:bizDate,cashier:currentUser?.username||'',reservationId:method==='Room Charge'?guest.id:null,guestReservationId:guest?.id||null,date:localDateString(),dateTime:localDateTime(),
-     items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name})),
+     items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name,...(i.openItem===true||String(i.id||'').startsWith('open_item_')?{openItem:true,printDestination:i.printDestination,openItemAddedBy:i.openItemAddedBy||'',openItemAddedAt:i.openItemAddedAt||''}:{})})),
      subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,...(method==='Split'?{splitPayment:{cashMinor:splitSelection.cashMinor,cardMinor:splitSelection.cardMinor,totalMinor:splitSelection.totalMinor,currency:'LKR',manualCardMachine:true}}:{}),customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
      currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),itemVoidHistory:JSON.parse(JSON.stringify(order.itemVoidHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
    if(freeDetails){Object.assign(sale,{internalTransaction:true,internalTransactionType:method,internalValue:bill.subtotal,internalValueLKR:bill.subtotal,revenueAmount:0,mealPlan:freeDetails.mealPlan||null,mealSlot:freeDetails.mealSlot||null,mealPax:freeDetails.mealPax||null,entitlementDate:freeDetails.entitlementDate||null,internalReason:freeDetails.reason,internalReasonCategory:freeDetails.reasonCategory||null,approvalReference:freeDetails.approvalReference||null,approvedBy:freeDetails.approvedBy,approvalMode:method==='FOC'?'Assigned POS FOC Permission':null});}
@@ -21178,7 +21352,7 @@ const rkey=(o,i)=>String(o||'')+'|'+String(i||'');
 /* Resolve recipes robustly across older menu/recipe records.
    Older recipes may not have outletId even though the menu item now belongs to an outlet. */
 function findRecipeForMenuItem(item){
-  if(!item)return null;
+  if(!item||item.openItem===true||String(item.id||'').startsWith('open_item_'))return null;
   const R=recipes();
   let rc=R.find(r=>rkey(r.outletId,r.menuItemId)===rkey(item.outletId,item.id));
   if(rc)return rc;
@@ -22729,6 +22903,8 @@ function applyCloudContext(ctx){
         active:((String(profile.status||"active").toLowerCase()==="active") || String(authUser?.email||"").toLowerCase()==="thanayam@gmail.com"),
         propertyId:(normalizeCloudRole(profile,authUser)==="Admin")?"all":(primary||assignedIds[0]||state.currentPropertyId),
         propertyIds:assignedIds,
+        posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(ctx.permissionRows),
+        posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(ctx.permissionRows, "open_item"),
         permissions:{pages:[...new Set(pagePerms)],actions:[...new Set(actionPerms)],reports:[...new Set(reportPerms)]},
         cloudManaged:true
     };
@@ -22860,6 +23036,8 @@ async function syncSupabaseUsers(){
                 active:String(pr.status||"active").toLowerCase()==="active",
                 propertyId:userProperty,
                 propertyIds:ua.map(x=>x.property_id).filter(Boolean),
+                posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id)),
+                posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id), "open_item"),
                 permissions:{
                     pages:pp.filter(x=>x.module==="page").map(x=>x.action),
                     actions:pp.filter(x=>x.module!=="page"&&x.module!=="report"&&x.module!=="profile_meta").map(x=>x.module+"."+x.action),
@@ -28370,6 +28548,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       active:String(pr.status||'active').toLowerCase()==='active',
       propertyId:primaryProperty,
       propertyIds:ua.map(x=>x.property_id).filter(Boolean),
+      posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(pp),
+      posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(pp, "open_item"),
       permissions:{
         pages:scopedPermissions.filter(x=>x.module==='page').map(x=>x.action),
         actions:scopedPermissions.filter(x=>x.module!=='page'&&x.module!=='report'&&x.module!=='profile_meta').map(x=>x.module+'.'+x.action),
@@ -28513,6 +28693,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         active:String(first.status||'active').toLowerCase()==='active',
         propertyId,
         propertyIds:ua.map(x=>x.property_id).filter(Boolean),
+        posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id)),
+        posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id), "open_item"),
         permissions:{
           pages:pp.filter(x=>x.module==='page').map(x=>x.action),
           actions:pp.filter(x=>x.module!=='page'&&x.module!=='report'&&x.module!=='profile_meta').map(x=>x.module+'.'+x.action),
