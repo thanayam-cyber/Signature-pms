@@ -1,5 +1,5 @@
-<!-- FIX87 TEST: validated FIX84 right plus order-only Open Item; no FIX85/86 recovery changes. -->
-<!-- FIX84 TEST: Back to Tables optional KOT/BOT bypass right; supplied live FIX82 base. No print, payment or storage changes. -->
+<!-- FIX90 TEST — FIX89 storage-protected base; opt-in group bookings and net contract pricing; consolidated travel-agent AR. -->
+<!-- FIX89 TEST: exact uploaded FIX82 live base. Stock/journal cache compression and auth quota retry only. -->
 <!-- FIX82 TEST HOTFIX: FIX80 live base only. Property-scoped print outbox/receipt queue lossless storage recovery. FIX81 features NOT included. -->
 <!-- FIX78 TEST: Dhalaya only Mocktails/Milkshakes BOT routing; FIX77 manual split retained. STAGING ONLY. -->
 <!-- FIX57: Per-order-line item price override + kitchen remark, based on supplied FIX56. -->
@@ -17,18 +17,22 @@
 <html lang="en"><head>
 <!-- FIX80 TEST: lossless POS cache compression and quota-safe settlement. Existing printer and split-payment logic retained. -->
 <script id="signature-fix80-storage">
-/* FIX82: compatible FIX80 codec, extended to KOT/BOT outbox and invoice retry queues.
+/* FIX89: lossless stock movements / accounting journal cache and auth quota recovery.
  * The Cloud remains unchanged; local getItem continues to return ordinary JSON.
  * No keys/records are deleted. Only a validated, smaller encoding replaces a cache.
- * FIX80/81 read compressed sales/payments, but cannot read compressed print queues.
- * All tabs on a cashier device must use FIX82 or a later compatible build. */
+ * FIX82 and earlier cannot read compressed stock/journal caches. Close older tabs
+ * before activation; keep this codec in subsequent releases. */
 (function(){
   'use strict';
   const ls=window.localStorage;
   const nativeGet=Storage.prototype.getItem, nativeSet=Storage.prototype.setItem, nativeRemove=Storage.prototype.removeItem;
-  const keys=new Set(['signature_pms_sales','signature_pms_payments']);
-  // Property-specific queue keys only; device pairing keys, settings and all
-  // other modules remain untouched. All ticket payloads and IDs are retained.
+  const extraKeys=new Set(['signature_pms_stock_movements','signature_pms_accounting_journals']);
+  const keys=new Set(['signature_pms_sales','signature_pms_payments',...extraKeys]);
+  // Existing print queue codec is unchanged. Stock and journal arrays are
+  // round-trip validated before a smaller encoding replaces the original.
+  // No property, cloud data, device credentials, or settings are modified.
+  const authKey=key=>/^sb-[a-z0-9]+-auth-token$/.test(key);
+  const decodedLarge=new Map();
   const isPrintQueue=key=>/^signature_local_print_(?:outbox|receipts)_v1_.+$/.test(String(key));
   const isManaged=key=>keys.has(String(key))||isPrintQueue(key);
   function managedKeys(){
@@ -126,7 +130,7 @@
     return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
   }
   function prepare(key,plain){
-    if(!isManaged(key)||plain.length<(isPrintQueue(key)?512:min))return plain;
+    if(!isManaged(key)||plain.length<(isPrintQueue(key)?512:extraKeys.has(key)?65536:min))return plain;
     // Avoid changing unexpected/non-array storage content.
     if(!Array.isArray(JSON.parse(plain)))return plain;
     const coded=encode(plain);
@@ -136,11 +140,29 @@
   // to make space, and never turn a failed decode into an empty sales array.
   Storage.prototype.getItem=function(key){
     const raw=nativeGet.call(this,key);
-    return this===ls&&isManaged(key)?decode(raw):raw;
+    const k=String(key);
+    if(this!==ls||!isManaged(k))return raw;
+    if(!extraKeys.has(k))return decode(raw);
+    // Read-mostly stock/journal data: cache only validated decoded values.
+    // Native raw equality detects writes from another tab and invalidates.
+    if(!raw?.startsWith(prefix)){decodedLarge.delete(k);return raw;}
+    const prev=decodedLarge.get(k);
+    if(prev?.raw===raw)return prev.plain;
+    const plain=decode(raw);
+    decodedLarge.set(k,{raw,plain});
+    return plain;
   };
   Storage.prototype.setItem=function(key,value){
     const k=String(key);
-    if(this!==ls||!isManaged(k))return nativeSet.call(this,key,value);
+    if(this!==ls)return nativeSet.call(this,key,value);
+    if(!isManaged(k)){
+      // Auth is not compressed: retain the standard Supabase token format.
+      // If the first login write runs out of space, compact verified caches
+      // and retry the *identical* token write; never delete an auth token.
+      if(!authKey(k))return nativeSet.call(this,key,value);
+      try{return nativeSet.call(ls,k,value);}
+      catch(e){if(!isQuota(e))throw e;compact();return nativeSet.call(ls,k,value);}
+    }
     const old=nativeGet.call(ls,k);
     if(old?.startsWith(prefix))decode(old); // fail closed if existing data is corrupt
     if(isPrintQueue(k)&&old!==null&&!Array.isArray(JSON.parse(decode(old))))throw Error('Saved printer queue is invalid; contact Admin. No tickets were changed.');
@@ -175,7 +197,7 @@
       }catch(error){
         // Invalid or unwritable entries remain byte-for-byte intact; do not
         // let one damaged queue prevent recovery of unrelated valid caches.
-        console.warn('FIX82 storage compaction skipped a preserved cache',key,error?.message||error);
+        console.warn('FIX89 storage compaction skipped a preserved cache',key,error?.message||error);
       }
     }
     return saved;
@@ -218,7 +240,7 @@
     }
   }
   window.signatureFix80Storage={compact,commit,isManaged};
-  try{if(needsCompaction())compact();}catch(e){console.error('FIX82: cache compaction not completed; existing records preserved',e);}
+  try{if(needsCompaction())compact();}catch(e){console.error('FIX89: cache compaction not completed; existing records preserved',e);}
 })();
 </script>
 <!-- FIX79 TEST: per-menu-item AUTO/KOT/BOT print destination. No live printer configuration changes. -->
@@ -235,8 +257,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — FIX87 Back to Tables &amp; Open Item TEST</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX87_Back_To_Tables_Open_Item_TEST">
+<title>Signature PMS — FIX90 Group Booking &amp; Net Rates TEST</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX90_Group_Booking_Agent_Net_Rates_TEST">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -1465,7 +1487,6 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
       </div>
       <div id="posLegacyControls" style="display:none"><select id="posCustomerType" onchange="renderPOSCustomerMode()"><option value="In-House">In-House</option><option value="Walk-In">Walk-In</option></select><div id="posGuestWrap"><select id="posGuest"></select></div><div id="posWalkInWrap"><input id="posWalkInName"/></div><select id="posPaymentMethod"><option value="Room Charge">Room Charge</option><option value="Cash">Cash</option><option value="Card">Card</option><option value="Bank Transfer">Bank Transfer</option><option value="Online Payment">Online Payment</option><option value="Other">Other</option></select></div>
       <div id="posMenuRule"></div>
-      <div style="display:flex;justify-content:flex-end;margin:4px 0 8px"><button id="sigOpenItemButton" type="button" class="btn btn-primary btn-small" style="display:none" onclick="signaturePOSOpenItemShow()">+ Open Item</button></div>
       <div id="posMenuCategories" class="pos-category-tabs" aria-label="Menu categories"></div>
       <div class="pos-menu" id="posMenu"><div class="empty">Select a table to view the menu.</div></div>
       <div id="posOrder" style="display:none" aria-hidden="true"></div><div id="posTotal" style="display:none">LKR 0.00</div>
@@ -1487,24 +1508,6 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div id="signatureFNBRoomPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestRoom">Room / Checked-in Guest</label><select id="signatureFNBGuestRoom"><option value="">Select Room / Guest</option></select></div>
 <div id="signatureFNBWalkPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestName">Guest Name (optional)</label><input id="signatureFNBGuestName" maxlength="150" placeholder="Enter guest name (optional)"></div>
 <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-secondary" type="button" onclick="signatureFNBGuestCancel()">Cancel</button><button class="btn btn-primary" type="button" onclick="signatureFNBGuestConfirm()">Open Table &amp; Menu</button></div></div></div>
-<div class="modal" id="signaturePOSOpenItemModal" role="dialog" aria-modal="true" aria-labelledby="sigOpenItemTitle">
- <div class="modal-box" style="max-width:520px">
-  <div class="modal-header"><h3 id="sigOpenItemTitle">Add Open Item</h3><button type="button" class="close-btn" aria-label="Close" onclick="signaturePOSOpenItemClose()">×</button></div>
-  <p id="sigOpenItemContext" style="color:#64748b;margin:0 0 12px"></p>
-  <form onsubmit="event.preventDefault();signaturePOSOpenItemSubmit()">
-   <div class="form-grid">
-    <div class="form-group full"><label for="sigOpenItemName">Item name</label><input id="sigOpenItemName" maxlength="100" placeholder="e.g. Special Seafood Platter" required></div>
-    <div class="form-group"><label for="sigOpenItemPrice">Unit price (LKR)</label><input id="sigOpenItemPrice" inputmode="decimal" type="text" placeholder="0.00" required></div>
-    <div class="form-group"><label for="sigOpenItemQty">Quantity</label><input id="sigOpenItemQty" type="number" min="1" max="999" step="1" value="1" required></div>
-    <div class="form-group full"><label for="sigOpenItemStation">Print destination</label><select id="sigOpenItemStation" required><option value="">Select KOT / BOT</option><option value="KOT">Kitchen (KOT)</option><option value="BOT">Bar (BOT)</option></select></div>
-    <div class="form-group full"><label for="sigOpenItemNotes">Special remarks (optional)</label><textarea id="sigOpenItemNotes" rows="2" maxlength="240"></textarea></div>
-   </div>
-   <p style="color:#64748b;font-size:12px">This item belongs to this order only. Normal tax and service charge rules apply. No recipe or stock deduction is created automatically.</p>
-   <p id="sigOpenItemError" role="alert" style="color:#b91c1c;font-size:13px"></p>
-   <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-secondary" type="button" onclick="signaturePOSOpenItemClose()">Cancel</button><button class="btn btn-primary" type="submit">Add to Order</button></div>
-  </form>
- </div>
-</div>
 <!-- PAYMENTS -->
 <section class="page" id="payments">
 <div class="section">
@@ -3379,7 +3382,7 @@ const MASTER_PROPERTY_NEUTRAL=true;
 
 const APP_NAME="Signature PMS";
 const APP_EDITION="Hotel Edition";
-const APP_VERSION="2.1.482-FIX87";
+const APP_VERSION="2.1.485-FIX90";
 
 let properties=[];
 let currentPropertyId=null;
@@ -3443,7 +3446,7 @@ const ACTION_PERMISSION_GROUPS={
   ["housekeeping.room_status","Update room cleaning status"],["housekeeping.oos","Set rooms OOO/OOS"],["housekeeping.roster","Assign daily cleaning rosters"],["housekeeping.minibar","Log minibar consumption / post to folio"],["housekeeping.lost_found","Manage Lost & Found"],["maintenance.manage","Create/assign/resolve maintenance tickets"]
  ],
  "POS / Outlet":[
-  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.open_item","Add Open Item (Custom Price)"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.back_without_kotbot","Allow Back to Tables Without Sending KOT/BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
+  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
  ],
  "Cashiering":[
   ["cashier.shift_openclose","Open / close cashier shift and cashier day"],["cashier.reconcile","Cash count / physical cash reconciliation / variance"],["cashier.petty_cash","Petty cash expenses / payouts"]
@@ -3475,36 +3478,7 @@ function getUserPermissions(user=currentUser){
         actions:[...new Set(Array.isArray(user?.permissions?.actions)?user.permissions.actions:[])]
     };
 }
-/* FIX84: scope just the new bypass right to explicit allowed rows. */
-function signatureFNBBackOverridePropertyIds(rows,action="back_without_kotbot"){
-    return [...new Set((Array.isArray(rows)?rows:[]).filter(r=>
-        r?.module==='pos' && r.action===action &&
-        r.allowed===true && r.property_id && String(r.property_id)!=='all'
-    ).map(r=>String(r.property_id)))];
-}
-function signatureFNBBackOverrideAllowed(user=currentUser){
-    if(!user || !currentPropertyId || user.active===false)return false;
-    if(String(user.role||'').trim().toLowerCase()==='admin')return true;
-    const p=String(currentPropertyId);
-    // Cloud permissions are authoritative for the property. Never infer a
-    // grant from a different property's action list or a stale legacy session.
-    if(user.cloudManaged)
-        return Array.isArray(user.posBackOverridePropertyIds) && user.posBackOverridePropertyIds.includes(p);
-    const assigned=Array.isArray(user.propertyId)?user.propertyId:[user.propertyId];
-    return assigned.map(String).includes(p) && Array.isArray(user.permissions?.actions) &&
-        user.permissions.actions.includes('pos.back_without_kotbot');
-}
-function signaturePOSOpenItemRightAllowed(user=currentUser){
-    if(!user||!currentPropertyId||user.active===false)return false;
-    if(String(user.role||'').trim().toLowerCase()==='admin')return true;
-    const p=String(currentPropertyId);
-    if(user.cloudManaged)return Array.isArray(user.posOpenItemPropertyIds)&&user.posOpenItemPropertyIds.includes(p);
-    const assigned=Array.isArray(user.propertyId)?user.propertyId:[user.propertyId];
-    return assigned.map(String).includes(p)&&Array.isArray(user.permissions?.actions)&&user.permissions.actions.includes('pos.open_item');
-}
 function hasActionPermission(permission,user=currentUser){
-    if(permission==='pos.open_item')return signaturePOSOpenItemRightAllowed(user);
-    if(permission==='pos.back_without_kotbot')return signatureFNBBackOverrideAllowed(user);
     if(!user)return false;
     if(String(user.role||'').trim().toLowerCase()==='admin')return true;
     const stored=user?.permissions?.actions;
@@ -8386,6 +8360,8 @@ function channelRateOccupancy(adults,children){
 function getCurrentChannelRateKey(){return document.getElementById('bookingChannel')?.value==='Travel Agent' ? 'agent_'+String(document.getElementById('reservationTravelAgentId')?.value||'').replace(/[^a-zA-Z0-9_-]/g,'_') : channelRateKey(document.getElementById('bookingChannel')?.value||'Direct');}
 function getChannelAdjustedRate(baseRate,mealPlan,adults,children,roomId,bookingType,forcedRoomTypeId=null){
     const source=document.getElementById('bookingChannel')?.value||'Direct';
+    const contract=window.__signatureNetQuoteDuringSave;
+    if(source==='Travel Agent'&&contract?.mode==='contract_net'&&String(document.getElementById('reservationTravelAgentId')?.value||'')===String(contract.agentId))return Number(contract.nightly)*Number(contract.fx);
     if(bookingType==='villa')return Number(baseRate||0);
     const rt=forcedRoomTypeId?(settings?.roomTypes||[]).find(t=>String(t.id)===String(forcedRoomTypeId)):getRoomTypeForRoom(roomId);
     if(!rt)return Number(baseRate||0);
@@ -8472,6 +8448,9 @@ function normalizeSalesDistribution(value){
             id:String(x?.id||('agent_'+Date.now()+'_'+Math.random().toString(36).slice(2,7))),
             name:String(x?.name||'').trim(),
             contact:String(x?.contact||'').trim(),
+            pricingMode:x?.pricingMode==='contract_net'?'contract_net':'commission',
+            netCurrency:x?.netCurrency==='LKR'?'LKR':'USD',
+            netRate:Math.max(0,Number(x?.netRate||0)),
             commission:Math.max(0,Number(x?.commission||0)),
             calculation:x?.calculation==='deduct'?'deduct':'grossup',
             paymentMode:['prepaid','pay_at_hotel','direct_bill'].includes(x?.paymentMode)?x.paymentMode:'',
@@ -9712,7 +9691,7 @@ function renderReservations(){
         if(!categoryMatch) return false;
         if(!search) return true;
         const roomTextValue=r.bookingType==="villa"?"entire villa":getRoomLabel(r.roomId);
-        return [r.bookingNo,r.guestName,r.roomId,roomTextValue,r.externalConfirmationNumber,r.channelManagerOrderId,r.status]
+        return [r.bookingNo,r.guestName,r.roomId,roomTextValue,r.externalConfirmationNumber,r.channelManagerOrderId,r.status,r.groupBooking?.number]
             .some(v=>String(v??"").toLowerCase().includes(search));
     });
 
@@ -9743,7 +9722,7 @@ function renderReservations(){
         const canDelete=["Admin","Manager"].includes(currentUser?.role) && !["checked-in","checked-out"].includes(reservationListStatusKey(r.status));
         return `
         <tr>
-            <td>${escapeHtml(r.bookingNo)}</td>
+            <td>${escapeHtml(r.bookingNo)}${r.groupBooking?.id?'<br><button class="btn btn-secondary btn-small" onclick="signatureOpenGroupDetails(\''+escapeHtml(r.groupBooking.id)+'\')">'+escapeHtml(r.groupBooking.number)+'</button>':''}</td>
             <td>${escapeHtml(r.guestName)}</td>
             <td>${r.bookingType==="villa" ? "Entire Villa" : "Room"}</td>
             <td>${room}</td>
@@ -13763,7 +13742,6 @@ function signaturePOSMergeTable(){
  signaturePOSSaveMovedTables([target,source]);try{logAudit('POS_TABLE_MERGE',target.id,'Merged '+originalName+' into '+target.name+' (printed receipt history preserved)',currentPropertyId);}catch(e){}
 }
 function refreshFNBTableService(){
- signaturePOSOpenItemVisibility(fnbTableById(activeFNBTableId));
  const g=document.getElementById("fnbTableGrid"),p=document.getElementById("fnbActiveTablePanel");if(!g||!p)return;
  if(!fnbTables.length){fnbTables=defaultFNBTableList();saveFNBTableData();}
  g.innerHTML=!hasActionPermission('pos.view_tables')?'<div class="empty">Restaurant Tables permission is required.</div>':fnbTables.map(t=>{const open=t.status==="Open",pax=Math.max(1,Number(t.pax||2));return `<button type="button" class="pos-table-card ${open?'is-open':''} ${String(t.id)===String(activeFNBTableId)?'is-selected':''}" onclick="selectFNBTable('${escapeHtml(t.id)}')"><strong>${escapeHtml(t.name||('Table '+t.tableNo))}</strong><span>${open?'OPEN':'AVAILABLE'}</span><small>${pax} Pax${open?' · '+signatureFNBBillMoney(signatureFNBTableBill(t).total):''}</small></button>`}).join("");
@@ -13783,93 +13761,6 @@ function refreshFNBTableService(){
  <button class="btn pos-settle-btn" id="fnbPayCloseTable" type="button" onclick="settleFNBTable()" ${!canSettle||!t.items.length||signatureFNBSettlementFlights.has(String(currentPropertyId)+":"+String(t.id))?"disabled":""}>Pay &amp; Close Table</button>${!canSettle?'<p class="pos-billing-note">Close Table / Settle Bill permission is required for this action.</p>':""}<div class="pos-ticket-note">${['digital','invoice_only'].includes(signaturePrintRouteConfig().profile)?'Digital KOT/BOT: No printer needed to close. Use View Bill / PDF to share with guest; share kitchen/bar order screenshot manually. Unsaved quantities are recorded as NOT PRINTED at settlement.':'KOT / BOT sends only new quantities. Previously accepted tickets reuse their saved job ID on retry.'}</div><div id="fnbDirectPrintStatus" role="status" style="font-size:12px;padding:8px 0">${signaturePrintTableStatus(t)}</div><details class="pos-ticket-history"><summary>KOT / BOT History</summary>${hasActionPermission("pos.history")?fnbTicketHistoryHtml(t):'<div class="empty">KOT / BOT History access has not been assigned to this user.</div>'}</details>`;
  const hint=document.getElementById('posSelectionHint');if(hint)hint.textContent='Ordering on '+(t.name||('Table '+t.tableNo));
 }
-/* FIX87: an ad-hoc, priced order line. Never creates or edits a menu item. */
-let signaturePOSOpenItemContext=null;
-function signaturePOSIsOpenItem(item){
- return !!item&&(item.openItem===true||String(item.id||'').startsWith('open_item_'));
-}
-function signaturePOSOpenItemAllowed(){
- return !!currentUser&&currentUser.active!==false&&!!currentPropertyId&&canAccessPage('pos')&&
-   hasActionPermission('pos.add_items')&&hasActionPermission('pos.open_item');
-}
-function signaturePOSOpenItemInFlight(propertyId,tableId){
- const key=propertyId+':'+tableId;
- return signatureFNBSettlementFlights.has(key)||signaturePrintFlights.has(key)||signatureFNBMoveFlights.has(key);
-}
-function signaturePOSOpenItemScope(){
- if(!signaturePOSOpenItemAllowed())throw Error('Access denied. Add Items and Add Open Item rights are required for this property.');
- const propertyId=String(currentPropertyId),tableId=String(activeFNBTableId||'');
- const table=tableId?fnbTableById(tableId):null;
- if(!table||table.status!=='Open'||String(table.propertyId||propertyId)!==propertyId||!Array.isArray(table.items))throw Error('Open a table first.');
- const outlet=getCurrentPOSOutlet();
- if(!outlet||outlet.active===false)throw Error('Select an active restaurant / outlet.');
- if(signaturePOSOpenItemInFlight(propertyId,tableId))throw Error('A print, move or payment is in progress. Wait for it to finish.');
- return {propertyId,tableId,table,outlet,outletId:String(outlet.id),session:String(table.printSessionId||''),user:currentUser};
-}
-function signaturePOSOpenItemValues(name,price,qty,station,notes,rate){
- name=String(name??'').trim();
- if(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name))throw Error('Enter an item name (1–100 characters; no control characters).');
- const raw=String(price??'').trim();
- if(!/^\d+(?:\.\d{1,2})?$/.test(raw)||Number(raw)<=0||Number(raw)>10000000)throw Error('Enter a positive LKR unit price, up to two decimal places (max 10,000,000).');
- const quantity=String(qty??'').trim();
- if(!/^\d+$/.test(quantity)||Number(quantity)<1||Number(quantity)>999)throw Error('Enter a whole quantity from 1 to 999.');
- if(!['KOT','BOT'].includes(station))throw Error('Select Kitchen (KOT) or Bar (BOT).');
- const r=Number(rate);
- if(!Number.isFinite(r)||r<=0||!Number.isFinite(Number(raw)/r)||Number(raw)/r<=0)throw Error('Invalid property posting rate.');
- return {name,unitPriceLKR:Number(raw),price:Number(raw)/r,qty:Number(quantity),station,notes:signaturePOSRemarkValue(notes)};
-}
-function signaturePOSOpenItemClose(){
- signaturePOSOpenItemContext=null;
- document.getElementById('signaturePOSOpenItemModal')?.classList.remove('show');
-}
-function signaturePOSOpenItemShow(){
- try{
-  const scope=signaturePOSOpenItemScope();
-  signaturePOSOpenItemContext=scope;
-  const d=id=>document.getElementById('sigOpenItem'+id);
-  d('Context').textContent=(scope.table.name||'Table '+scope.table.tableNo)+' · '+scope.outlet.name;
-  d('Name').value='';d('Price').value='';d('Qty').value='1';d('Station').value='';d('Notes').value='';d('Error').textContent='';
-  document.getElementById('signaturePOSOpenItemModal').classList.add('show');
-  d('Name').focus();
- }catch(e){signaturePOSOpenItemClose();alert(e.message||String(e));}
-}
-function signaturePOSOpenItemSubmit(){
- const d=id=>document.getElementById('sigOpenItem'+id);
- const error=d('Error');error.textContent='';
- let scope,values;
- try{
-  scope=signaturePOSOpenItemScope();
-  const old=signaturePOSOpenItemContext;
-  if(!old||scope.propertyId!==old.propertyId||scope.tableId!==old.tableId||scope.outletId!==old.outletId||scope.session!==old.session||scope.table!==old.table||scope.user!==old.user)throw Error('The property, table, outlet or session changed. Cancel and reopen Open Item.');
-  values=signaturePOSOpenItemValues(d('Name').value,d('Price').value,d('Qty').value,d('Station').value,d('Notes').value,posRate());
-  const line={
-   id:'open_item_'+signaturePrintNewId(),openItem:true,name:values.name,
-   category:values.station==='BOT'?'Open Beverage':'Open Food',
-   printDestination:values.station,price:values.price,qty:values.qty,sentQty:0,
-   rateType:document.getElementById('posRateType')?.value||'Local',
-   outletId:scope.outlet.id,outletName:scope.outlet.name,
-   notes:values.notes,specialInstructions:values.notes,
-   openItemAddedBy:String(currentUser?.username||currentUser?.email||''),
-   openItemAddedAt:new Date().toISOString()
-  };
-  // Refuse to discard a draft left unsaved by an earlier storage failure.
-  if(!signatureFNBBackSameOrder(scope.table.items,posOrder))throw Error('The current order and saved table do not match. Refresh/review before adding.');
-  const oldItems=scope.table.items,oldOrder=posOrder;
-  scope.table.items=oldItems.concat(line);posOrder=scope.table.items.map(x=>({...x}));
-  try{saveFNBTableData();}
-  catch(e){scope.table.items=oldItems;posOrder=oldOrder;throw Error('Order not saved. '+(e.message||e));}
-  // The local write succeeded. Cloud publication follows the existing table workflow.
-  signaturePOSOpenItemClose();
-  try{logAudit('POS_OPEN_ITEM',line.id,'Table '+scope.table.tableNo+' / '+line.name+' / LKR '+values.unitPriceLKR.toFixed(2)+' × '+values.qty+' / '+values.station,scope.propertyId);}catch(e){console.warn('Open item audit:',e);}
-  try{renderPOSOrder();refreshFNBTableService();}catch(e){console.warn('Open item saved; refresh display:',e);alert('Open item saved on this device. Refresh the order display before adding it again.');}
-  return true;
- }catch(e){error.textContent=e.message||String(e);return false;}
-}
-function signaturePOSOpenItemVisibility(table){
- const button=document.getElementById('sigOpenItemButton');
- if(button)button.style.display=table?.status==='Open'&&signaturePOSOpenItemAllowed()?'':'none';
-}
-
 /* FIX46: Item-level special instructions are stored on the order line, sent
    to the existing ESC/POS local service and copied into digital ticket history.
    The cashier may not silently rewrite a ticket already sent to Kitchen/Bar. */
@@ -13905,7 +13796,6 @@ function signaturePOSModifyPrice(id){
  }
  const t=fnbTableById(activeFNBTableId),i=(t?.items||[]).find(x=>String(x.id)===String(id));
  if(!t||!i||t.status!=='Open'){alert('Select an open table item first.');return false;}
- if(signaturePOSIsOpenItem(i)&&!hasActionPermission('pos.open_item')){alert('Add Open Item permission is required to modify an open item price.');return false;}
  if(Number(i.sentQty||0)>0){alert('This item was already sent to KOT/BOT. Its price cannot be changed. Add a separate unsent item instead.');return false;}
  if(signatureHasPendingTablePrint(id)||signatureHasPendingTablePrint(null)){
    alert('A print job is pending for this table. Resolve its KOT/BOT status before modifying prices.');return false;
@@ -13943,7 +13833,7 @@ function signaturePOSModifyPrice(id){
  // A modified item must not merge with subsequent taps of the normal menu item.
  if(i.priceOverride && String(i.id)===String(i.menuItemId||i.id)){
    i.menuItemId=i.menuItemId||i.id;
-   i.id=(signaturePOSIsOpenItem(i)?'open_item_':'')+signaturePrintNewId();
+   i.id=signaturePrintNewId();
  }
  posOrder=t.items.map(x=>({...x}));
  saveFNBTableData();renderPOSOrder();refreshFNBTableService();
@@ -13954,12 +13844,11 @@ function signaturePOSAddRemarkVariant(id){
  if(!hasActionPermission('pos.add_items')||!hasActionPermission('pos.edit_quantity')){alert('Access denied. Add Items and Edit Order permissions are required.');return;}
  const t=fnbTableById(activeFNBTableId),source=(t?.items||[]).find(x=>String(x.id)===String(id));
  if(!t||!source){alert('Select an order item first.');return;}
- if(signaturePOSIsOpenItem(source)&&!hasActionPermission('pos.open_item')){alert('Add Open Item permission is required to create a separate open item.');return;}
  if(signatureHasPendingTablePrint(id)){alert('Resolve pending KOT/BOT delivery before creating a separate item.');return;}
  const answer=prompt('Special Remarks for a SEPARATE '+source.name+' (quantity 1):\nExamples: Extra Spicy / Normal / No Onion','');
  if(answer===null)return;
  let notes;try{notes=signaturePOSRemarkValue(answer);}catch(e){alert(e.message);return;}
- const item={...source,id:(signaturePOSIsOpenItem(source)?'open_item_':'')+signaturePrintNewId(),menuItemId:source.menuItemId||source.id,qty:1,sentQty:0,notes,specialInstructions:notes};
+ const item={...source,id:signaturePrintNewId(),menuItemId:source.menuItemId||source.id,qty:1,sentQty:0,notes,specialInstructions:notes};
  delete item.printLineId;
  t.items.push(item);t.status='Open';posOrder=t.items.map(x=>({...x}));saveFNBTableData();renderPOSOrder();refreshFNBTableService();
 }
@@ -14021,9 +13910,6 @@ function selectFNBTable(id, initialGuest=null){
  if(!currentUser){showLoginScreen();return;}
  if(!canAccessPage("pos")){alert("Access denied. Restaurant POS has not been assigned to your user account.");return;}
  if(!hasActionPermission("pos.view_tables")){alert("Access denied. View Restaurant Tables has not been assigned to your user account.");return;}
- if(activeFNBTableId && String(activeFNBTableId)!==String(id)){
-   const blocked=signatureFNBBackBlockReason();if(blocked){alert(blocked);return;}
- }
  /* Open the clicked table immediately from the current table map. Do NOT wait
     for a cloud round-trip here: a slow / stale cloud response could leave some
     table buttons looking clickable but without an active table. */
@@ -14056,38 +13942,7 @@ function selectFNBTable(id, initialGuest=null){
    }).catch(e=>console.warn("F&B background cloud refresh failed:",e));
  }
 }
-/* FIX84: use the user right only for leaving a table with an unsent draft.
-   Do not send, cancel, acknowledge or change a ticket or settle the bill. */
-function signatureFNBBackSameOrder(a,b){
- if(!Array.isArray(a)||!Array.isArray(b))return false;
- const canonical=rows=>JSON.stringify(rows.map(i=>({...i,sentQty:Number(i.sentQty||0)})),(k,v)=>
-   v && typeof v==='object' && !Array.isArray(v)
-     ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])) : v);
- return canonical(a)===canonical(b);
-}
-function signatureFNBBackBlockReason(){
- if(!activeFNBTableId)return '';
- const propertyId=String(currentPropertyId||''),tableId=String(activeFNBTableId),flightKey=propertyId+':'+tableId;
- if(signatureFNBSettlementFlights.has(flightKey))return 'Table settlement is in progress. Please wait.';
- if(signaturePrintFlights.has(flightKey))return 'KOT / BOT is being sent. Wait for the result before returning to Tables.';
- const t=fnbTableById(tableId);
- const items=Array.isArray(posOrder)?posOrder:(t?.items||[]);
- const unsent=row=>Array.isArray(row)&&row.some(i=>Number(i.qty||0)>Number(i.sentQty||0));
- if(!unsent(items)&&!unsent(t?.items))return '';
- if(!hasActionPermission('pos.back_without_kotbot'))
-   return 'This table has unsent KOT / BOT items. Send the order before returning to Tables, or ask an administrator to grant Allow Back to Tables Without Sending KOT/BOT.';
- // The exception may leave a SAVED open order only. If storage failed during
- // a prior item edit, retain the screen and current draft instead of losing it.
- try{
-   if(!propertyId||!t||t.status!=='Open'||!signatureFNBBackSameOrder(t.items,items))
-     return 'The current order has not been saved completely. Keep this table open and contact your administrator.';
-   const saved=readArray(STORAGE.fnbTables).find(x=>String(x?.propertyId||'')===propertyId&&String(x?.id)===tableId);
-   if(!saved||saved.status!=='Open'||!signatureFNBBackSameOrder(saved.items,items))
-     return 'The current order is not safely saved on this device. Keep this table open; do not clear browser data. Ask your administrator to recover the draft.';
- }catch(e){return 'The saved order could not be verified. Keep this table open and contact your administrator.';}
- return '';
-}
-function closeFNBTableSelection(){const blocked=signatureFNBBackBlockReason();if(blocked){alert(blocked);return false;}activeFNBTableId="";window.__signatureActiveFNBTableNo="";posOrder=[];document.getElementById("pos")?.classList.remove("pos-order-active");document.getElementById("pos")?.classList.add("pos-table-first");renderPOSOrder();refreshFNBTableService();}
+function closeFNBTableSelection(){activeFNBTableId="";window.__signatureActiveFNBTableNo="";posOrder=[];document.getElementById("pos")?.classList.remove("pos-order-active");document.getElementById("pos")?.classList.add("pos-table-first");renderPOSOrder();refreshFNBTableService();}
 function syncFNBActiveTable(){const t=fnbTableById(activeFNBTableId);if(!t)return false;t.items=posOrder.map(i=>({...i,sentQty:Number(i.sentQty||0)}));t.status="Open";saveFNBTableData();return true;}
 function updateFNBTableGuestMode(){if(!hasActionPermission('pos.open_table'))return;const t=fnbTableById(activeFNBTableId);if(!t)return;t.customerType=document.getElementById("fnbTableCustomerType")?.value||"Walk-In";if(t.customerType!=="In-House"){t.guestId="";t.guestName="";if(t.paymentMethod==="Room Charge")t.paymentMethod="Cash";}saveFNBTableData();refreshFNBTableService();}
 function updateFNBTableGuest(){if(!hasActionPermission('pos.open_table'))return;const t=fnbTableById(activeFNBTableId);if(!t)return;const type=document.getElementById("fnbTableCustomerType")?.value||"Walk-In";t.customerType=type;if(type==="In-House"){t.guestId=document.getElementById("fnbTableGuest")?.value||"";t.guestName=reservations.find(r=>String(r.id)===String(t.guestId))?.guestName||"";}else t.guestName=String(document.getElementById("fnbTableWalkName")?.value||"").trim();saveFNBTableData();}
@@ -14597,7 +14452,7 @@ async function settleFNBTable(){
    const invoiceNo=nextPOSInvoiceNo(),bizDate=cashierBusinessDate();
    const taxBreakdown={subtotal:bill.subtotal,discount:bill.discount,serviceCharge:bill.serviceCharge,serviceChargeRate:bill.serviceChargeRate,tax:bill.tax,vatRate:bill.vatRate,total:bill.total,taxApplied:bill.taxApplied,serviceChargeEnabled:bill.serviceChargeEnabled,vatEnabled:bill.vatEnabled,calculationCurrency:'LKR'};
    const sale={id:saleId,invoiceNo,businessDate:bizDate,cashier:currentUser?.username||'',reservationId:method==='Room Charge'?guest.id:null,guestReservationId:guest?.id||null,date:localDateString(),dateTime:localDateTime(),
-     items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name,...(i.openItem===true||String(i.id||'').startsWith('open_item_')?{openItem:true,printDestination:i.printDestination,openItemAddedBy:i.openItemAddedBy||'',openItemAddedAt:i.openItemAddedAt||''}:{})})),
+     items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name})),
      subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,...(method==='Split'?{splitPayment:{cashMinor:splitSelection.cashMinor,cardMinor:splitSelection.cardMinor,totalMinor:splitSelection.totalMinor,currency:'LKR',manualCardMachine:true}}:{}),customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
      currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),itemVoidHistory:JSON.parse(JSON.stringify(order.itemVoidHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
    if(freeDetails){Object.assign(sale,{internalTransaction:true,internalTransactionType:method,internalValue:bill.subtotal,internalValueLKR:bill.subtotal,revenueAmount:0,mealPlan:freeDetails.mealPlan||null,mealSlot:freeDetails.mealSlot||null,mealPax:freeDetails.mealPax||null,entitlementDate:freeDetails.entitlementDate||null,internalReason:freeDetails.reason,internalReasonCategory:freeDetails.reasonCategory||null,approvalReference:freeDetails.approvalReference||null,approvedBy:freeDetails.approvedBy,approvalMode:method==='FOC'?'Assigned POS FOC Permission':null});}
@@ -15480,7 +15335,7 @@ const rows=Object.entries(groups).sort((a,b)=>b[1].revenue-a[1].revenue).map(([s
 }
 else if(type==="commission_pay"){
 const propSettings= getProperty()?.settings || settings || {};const sd=normalizeSalesDistribution(propSettings.salesDistribution||settings?.salesDistribution);const active=reservations.filter(r=>String(r.status||"").toLowerCase()!=="cancelled" && String(r.checkIn||"")<=selected);const rows=[];let total=0;
-active.forEach(r=>{const channel=String(r.bookingChannel||r.bookingSource||r.source||"Direct");let cfg=(sd.otaChannels||[]).find(x=>String(x.name||"").toLowerCase()===channel.toLowerCase());let agentId=String(r.reservationTravelAgentId||r.travelAgentId||"");let agent=(sd.travelAgents||[]).find(x=>String(x.id)===agentId);if(!cfg&&/travel agent/i.test(channel))cfg=agent;if(!cfg||Number(cfg.commission)<=0)return;const base=reservationAmountLKR(r,Number(r.total||0));const amount=base*Number(cfg.commission)/100;total+=amount;rows.push([escapeHtml(r.bookingNo||r.id||""),escapeHtml(r.guestName||""),escapeHtml(channel),formatDate(r.checkIn),formatDate(r.checkOut),reportMoney(base),Number(cfg.commission).toFixed(2)+"%",reportMoney(amount),"Accrued / verify payment"]);});
+active.forEach(r=>{const channel=String(r.bookingChannel||r.bookingSource||r.source||"Direct");let cfg=(sd.otaChannels||[]).find(x=>String(x.name||"").toLowerCase()===channel.toLowerCase());let agentId=String(r.reservationTravelAgentId||r.travelAgentId||"");let agent=(sd.travelAgents||[]).find(x=>String(x.id)===agentId);if(!cfg&&/travel agent/i.test(channel))cfg=agent;if(r.agentPricingSnapshot?.mode==='contract_net'||!cfg||Number(cfg.commission)<=0)return;const base=reservationAmountLKR(r,Number(r.total||0));const amount=base*Number(cfg.commission)/100;total+=amount;rows.push([escapeHtml(r.bookingNo||r.id||""),escapeHtml(r.guestName||""),escapeHtml(channel),formatDate(r.checkIn),formatDate(r.checkOut),reportMoney(base),Number(cfg.commission).toFixed(2)+"%",reportMoney(amount),"Accrued / verify payment"]);});
 rows.push(["","","","","","","<b>TOTAL</b>",`<b>${reportMoney(total)}</b>`,""]);title="Commission Pay Report";body=reportRowsTable(["Booking","Guest","Channel / Agent","Check-In","Check-Out","Booking Value","Rate","Est. Commission","Payment Status"],rows)+`<p style="font-size:11px;color:#666">Commission is calculated from configured channel/agent rates and booking value. This report does not mark commissions as paid; reconcile against Accounts Payable/payment records before paying.</p>`;
 }
 else if(type==="nightaudit"){const a=reservations.filter(r=>r.checkIn===selected&&r.status!=="Cancelled").length,d=reservations.filter(r=>r.checkOut===selected&&["Checked-In","Checked-Out"].includes(r.status)).length,h=reservations.filter(r=>r.status==="Checked-In"&&r.checkIn<=selected&&r.checkOut>selected).length;const rev=reservations.filter(r=>r.checkIn===selected&&r.status!=="Cancelled").reduce((x,r)=>x+reservationAmountLKR(r,Number(r.total||0)),0)+sales.filter(x=>String(x.date||x.businessDate||"").slice(0,10)===String(selected)&&!(typeof fnbSaleIsVoided==="function"&&fnbSaleIsVoided(x))).reduce((x,r)=>x+fnbSaleAmountLKR(r,Number(r.total||0)),0);title="Night Audit";body=`<div class="report-section"><div class="report-line"><span>Arrivals</span><strong>${a}</strong></div><div class="report-line"><span>Departures</span><strong>${d}</strong></div><div class="report-line"><span>In-House Guests</span><strong>${h}</strong></div><div class="report-line"><span>Accommodation + POS Revenue</span><strong>${reportMoney(rev)}</strong></div><div class="report-line"><span>Payments Received</span><strong>${reportMoney(pay.reduce((x,p)=>x+paymentAmountLKR(p,reservations.find(r=>String(r.id||"")===String(p.reservationId||""))),0))}</strong></div><div class="report-line"><strong>Outstanding Guest Balance</strong><strong>${reportMoney(reservations.filter(r=>["Reserved","Checked-In"].includes(r.status)).reduce((x,r)=>x+Number(getBalance(r.id)||0),0))}</strong></div></div>`;}
@@ -17805,6 +17660,7 @@ function dailyRevenueTravelAgentCommissionRows(date){
       const candidates=(sd.travelAgents||[]).filter(x=>x.active!==false);
       if(candidates.length===1)agent=candidates[0];
     }
+    if(r.agentPricingSnapshot?.mode==='contract_net')return;
     if(!agent || agent.calculation!=='deduct' || Number(agent.commission)<=0)return;
     const nights=Math.max(1,Math.round((new Date(String(r.checkOut).slice(0,10)+'T12:00:00')-new Date(String(r.checkIn).slice(0,10)+'T12:00:00'))/86400000));
     const dailyBase=reservationAmountLKR(r,Number(r.total||0))/nights;
@@ -21352,7 +21208,7 @@ const rkey=(o,i)=>String(o||'')+'|'+String(i||'');
 /* Resolve recipes robustly across older menu/recipe records.
    Older recipes may not have outletId even though the menu item now belongs to an outlet. */
 function findRecipeForMenuItem(item){
-  if(!item||item.openItem===true||String(item.id||'').startsWith('open_item_'))return null;
+  if(!item)return null;
   const R=recipes();
   let rc=R.find(r=>rkey(r.outletId,r.menuItemId)===rkey(item.outletId,item.id));
   if(rc)return rc;
@@ -22903,8 +22759,6 @@ function applyCloudContext(ctx){
         active:((String(profile.status||"active").toLowerCase()==="active") || String(authUser?.email||"").toLowerCase()==="thanayam@gmail.com"),
         propertyId:(normalizeCloudRole(profile,authUser)==="Admin")?"all":(primary||assignedIds[0]||state.currentPropertyId),
         propertyIds:assignedIds,
-        posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(ctx.permissionRows),
-        posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(ctx.permissionRows, "open_item"),
         permissions:{pages:[...new Set(pagePerms)],actions:[...new Set(actionPerms)],reports:[...new Set(reportPerms)]},
         cloudManaged:true
     };
@@ -23036,8 +22890,6 @@ async function syncSupabaseUsers(){
                 active:String(pr.status||"active").toLowerCase()==="active",
                 propertyId:userProperty,
                 propertyIds:ua.map(x=>x.property_id).filter(Boolean),
-                posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id)),
-                posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id), "open_item"),
                 permissions:{
                     pages:pp.filter(x=>x.module==="page").map(x=>x.action),
                     actions:pp.filter(x=>x.module!=="page"&&x.module!=="report"&&x.module!=="profile_meta").map(x=>x.module+"."+x.action),
@@ -28548,8 +28400,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       active:String(pr.status||'active').toLowerCase()==='active',
       propertyId:primaryProperty,
       propertyIds:ua.map(x=>x.property_id).filter(Boolean),
-      posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(pp),
-      posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(pp, "open_item"),
       permissions:{
         pages:scopedPermissions.filter(x=>x.module==='page').map(x=>x.action),
         actions:scopedPermissions.filter(x=>x.module!=='page'&&x.module!=='report'&&x.module!=='profile_meta').map(x=>x.module+'.'+x.action),
@@ -28693,8 +28543,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         active:String(first.status||'active').toLowerCase()==='active',
         propertyId,
         propertyIds:ua.map(x=>x.property_id).filter(Boolean),
-        posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id)),
-        posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id), "open_item"),
         permissions:{
           pages:pp.filter(x=>x.module==='page').map(x=>x.action),
           actions:pp.filter(x=>x.module!=='page'&&x.module!=='report'&&x.module!=='profile_meta').map(x=>x.module+'.'+x.action),
@@ -32118,7 +31966,7 @@ function enrichLegacyAgentJournals(){
         const id=String(r.reservationTravelAgentId||r.travelAgentId||'');
         const name=String(r.travelAgentName||r.reservationTravelAgentName||'').trim();
         const agent=cfg.find(a=>a.active!==false&&((id&&String(a.id)===id)||(name&&String(a.name||'').trim().toLowerCase()===name.toLowerCase())));
-        if(!agent||agent.calculation!=='deduct'||Number(agent.commission)<=0)return null;
+        if(r.agentPricingSnapshot?.mode==='contract_net'||!agent||agent.calculation!=='deduct'||Number(agent.commission)<=0)return null;
         const nights=Math.max(1,Math.round((new Date(co+'T12:00:00')-new Date(ci+'T12:00:00'))/86400000));
         const base=typeof window.reservationAmountLKR==='function'?window.reservationAmountLKR(r,Number(r.total||0))/nights:Number(r.total||0)/nights;
         const amount=typeof window.toAccountingAmount==='function'?window.toAccountingAmount(base*Number(agent.commission)/100,r):base*Number(agent.commission)/100;
@@ -32173,7 +32021,7 @@ function agentARRows(){
     rows.push({r,inv:r.agentInvoice,total,paid,balance});
   });
   if(changed&&typeof saveData==='function')saveData();
-  return rows.sort((a,b)=>String(a.inv.dueDate||'').localeCompare(String(b.inv.dueDate||'')));
+  return (typeof window.signatureGroupAggregateAR==='function'?window.signatureGroupAggregateAR(rows):rows).sort((a,b)=>String(a.inv.dueDate||'').localeCompare(String(b.inv.dueDate||'')));
 }
 function renderAgentAR(){
   const page=document.getElementById('accounting');if(!page)return;
@@ -32185,9 +32033,10 @@ function renderAgentAR(){
   }
   const rows=agentARRows();const outstanding=rows.reduce((n,x)=>n+x.balance,0);const invoiced=rows.reduce((n,x)=>n+x.total,0);const received=rows.reduce((n,x)=>n+x.paid,0);
   const glJournals=(typeof journalEntries==='function'?journalEntries():[]).filter(j=>String(j.propertyId??j.property_id??currentPropertyId)===String(currentPropertyId));
-  const glTraceFor=row=>{const issueDate=String(row.inv.issueDate||'').slice(0,10);const revenueRefs=glJournals.filter(j=>String(j.source||'')==='Daily Revenue'&&String(j.businessDate||j.date||'').slice(0,10)===issueDate).map(j=>String(j.reference||'')).filter(Boolean);const paymentDates=[...new Set((Array.isArray(payments)?payments:[]).filter(p=>String(p.reservationId||'')===String(row.r.id)&&String(p.folioType||p.folio||'').toLowerCase()==='agent').map(p=>String(p.businessDate||p.date||'').slice(0,10)).filter(Boolean))];const paymentRefs=glJournals.filter(j=>String(j.source||'')==='Daily Payments'&&paymentDates.includes(String(j.businessDate||j.date||'').slice(0,10))).map(j=>String(j.reference||'')).filter(Boolean);return {revenue:[...new Set(revenueRefs)],payments:[...new Set(paymentRefs)]};};
-  sec.innerHTML=`<div class="section-header"><div><h3>Travel Agent Accounts Receivable</h3><div style="font-size:12px;color:#6b7280">Direct-bill Agent invoices only · separate from Guest AR and commission payables.</div></div><div class="toolbar"><button type="button" class="btn btn-secondary" id="agentARRefresh">Refresh</button></div></div><div class="grid-3" style="margin-bottom:12px"><div class="card"><div class="card-title">Invoiced</div><div class="card-value">${money(invoiced)}</div></div><div class="card"><div class="card-title">Payments Received</div><div class="card-value">${money(received)}</div></div><div class="card"><div class="card-title">Outstanding Agent AR</div><div class="card-value">${money(outstanding)}</div></div></div><div class="table-wrap"><table><thead><tr><th>Travel Agent</th><th>Invoice</th><th>Booking / Guest</th><th>Issue Date</th><th>Due Date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th><th>GL Trace</th><th>Action</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.inv.agentName||'Travel Agent')}</td><td>${esc(x.inv.invoiceNo)}</td><td>${esc(x.r.bookingNo||x.r.confirmationNumber||x.r.id)} / ${esc(x.r.guestName||x.r.guest||'Guest')}</td><td>${esc(x.inv.issueDate||'')}</td><td>${esc(x.inv.dueDate||'')}</td><td>${money(x.total)}</td><td>${money(x.paid)}</td><td><strong>${money(x.balance)}</strong></td><td>${esc(x.inv.status||'Issued')}</td><td>${(()=>{const t=glTraceFor(x);return `<small>Revenue: ${esc(t.revenue.join(', ')||'Not posted')}</small><br><small>Payments: ${esc(t.payments.join(', ')||'Not posted')}</small>`})()}</td><td>${x.balance>0.009?`<button type="button" class="btn btn-success btn-small" data-agent-ar-pay="${esc(x.r.id)}">Record Payment</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="11" class="empty">No Agent invoices for this property.</td></tr>'}</tbody></table></div><div style="margin-top:8px;font-size:12px;color:#64748b">Agent AR is a subledger of General Ledger account 1100 — Accounts Receivable. Existing Daily Revenue posting debits the control account; Daily Payments posting credits it. GL Trace links each Agent invoice/payment to the existing date-based Daily Revenue and Daily Payments journals. These are grouped journals, not separate Agent-only journals; no duplicate GL postings are created.</div>`;
+  const glTraceFor=row=>{const issueDate=String(row.inv.issueDate||'').slice(0,10);const revenueRefs=glJournals.filter(j=>String(j.source||'')==='Daily Revenue'&&String(j.businessDate||j.date||'').slice(0,10)===issueDate).map(j=>String(j.reference||'')).filter(Boolean);const paymentDates=[...new Set((Array.isArray(payments)?payments:[]).filter(p=>(row.groupReservations||[row.r]).some(r=>String(p.reservationId||'')===String(r.id))&&String(p.folioType||p.folio||'').toLowerCase()==='agent').map(p=>String(p.businessDate||p.date||'').slice(0,10)).filter(Boolean))];const paymentRefs=glJournals.filter(j=>String(j.source||'')==='Daily Payments'&&paymentDates.includes(String(j.businessDate||j.date||'').slice(0,10))).map(j=>String(j.reference||'')).filter(Boolean);return {revenue:[...new Set(revenueRefs)],payments:[...new Set(paymentRefs)]};};
+  sec.innerHTML=`<div class="section-header"><div><h3>Travel Agent Accounts Receivable</h3><div style="font-size:12px;color:#6b7280">Direct-bill Agent invoices only · separate from Guest AR and commission payables.</div></div><div class="toolbar"><button type="button" class="btn btn-secondary" id="agentARRefresh">Refresh</button></div></div><div class="grid-3" style="margin-bottom:12px"><div class="card"><div class="card-title">Invoiced</div><div class="card-value">${money(invoiced)}</div></div><div class="card"><div class="card-title">Payments Received</div><div class="card-value">${money(received)}</div></div><div class="card"><div class="card-title">Outstanding Agent AR</div><div class="card-value">${money(outstanding)}</div></div></div><div class="table-wrap"><table><thead><tr><th>Travel Agent</th><th>Invoice</th><th>Booking / Guest</th><th>Issue Date</th><th>Due Date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th><th>GL Trace</th><th>Action</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.inv.agentName||'Travel Agent')}</td><td>${esc(x.inv.invoiceNo)}</td><td>${esc(x.groupId?x.r.groupBooking.number:(x.r.bookingNo||x.r.confirmationNumber||x.r.id))} / ${esc(x.groupId?x.r.groupBooking.leadGuest:(x.r.guestName||x.r.guest||'Guest'))}</td><td>${esc(x.inv.issueDate||'')}</td><td>${esc(x.inv.dueDate||'')}</td><td>${money(x.total)}</td><td>${money(x.paid)}</td><td><strong>${money(x.balance)}</strong></td><td>${esc(x.inv.status||'Issued')}</td><td>${(()=>{const t=glTraceFor(x);return `<small>Revenue: ${esc(t.revenue.join(', ')||'Not posted')}</small><br><small>Payments: ${esc(t.payments.join(', ')||'Not posted')}</small>`})()}</td><td>${x.groupId?`<button type="button" class="btn btn-secondary btn-small" data-agent-group="${esc(x.groupId)}">Group Invoice / Payments</button>`:x.balance>0.009?`<button type="button" class="btn btn-success btn-small" data-agent-ar-pay="${esc(x.r.id)}">Record Payment</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="11" class="empty">No Agent invoices for this property.</td></tr>'}</tbody></table></div><div style="margin-top:8px;font-size:12px;color:#64748b">Agent AR is a subledger of General Ledger account 1100 — Accounts Receivable. Existing Daily Revenue posting debits the control account; Daily Payments posting credits it. GL Trace links each Agent invoice/payment to the existing date-based Daily Revenue and Daily Payments journals. These are grouped journals, not separate Agent-only journals; no duplicate GL postings are created.</div>`;
   document.getElementById('agentARRefresh')?.addEventListener('click',()=>{if(typeof saveData==='function')saveData();renderAgentAR();});
+  sec.querySelectorAll('[data-agent-group]').forEach(btn=>btn.addEventListener('click',()=>window.signatureOpenGroupDetails(btn.dataset.agentGroup)));
   sec.querySelectorAll('[data-agent-ar-pay]').forEach(btn=>btn.addEventListener('click',()=>{
     const reservationId=String(btn.getAttribute('data-agent-ar-pay')||'');
     const row=rows.find(x=>String(x.r.id)===reservationId);
@@ -33124,6 +32973,414 @@ function signatureBackFromPOSInvoices(){
    try{logAudit('POS_SPLIT_CHECK_PREVIEW',t.id,'Generated '+count+' unpaid split guest checks for '+(t.name||t.id),currentPropertyId);}catch(e){}
  };
 })();
+</script>
+<script id="signature-fix90-group">
+/* FIX90: opt-in group reservations and contractual net rates.
+ * Existing individual room bookings and POS workflows remain on FIX89.
+ * Group creation is a single insert of room reservations; no legacy upsert.
+ */
+(function(){
+'use strict';
+const w=window, $=id=>document.getElementById(id), esc=x=>escapeHtml(String(x??'')), num=x=>Number(x), cents=x=>Math.round(Number(x)*100), fromC=n=>n/100;
+const uuid=()=>crypto.randomUUID(), today=()=>reservationMinDate(), fx=()=>Number(settings?.postingRate||settings?.settlementRate||320);
+const isGroup=r=>!!r?.groupBooking?.id, groupId=r=>String(r?.groupBooking?.id||'');
+const inProperty=r=>String(r?.propertyId||'')===String(currentPropertyId);
+const netAgent=a=>a?.pricingMode==='contract_net';
+const netQuote=(a,amount=a?.netRate,exchange=fx())=>{
+ const currency=String(a?.netCurrency||'USD').toUpperCase();
+ if(!netAgent(a)||!['USD','LKR'].includes(currency)||!Number.isFinite(num(amount))||num(amount)<=0||Math.abs(num(amount)*100-cents(amount))>0.00001)throw Error('Enter a positive contract nightly rate (maximum two decimal places).');
+ if(currency==='USD'&&(!Number.isFinite(exchange)||exchange<=0))throw Error('Invalid property USD/LKR posting rate.');
+ const rate=currency==='USD'?exchange:1;
+ return {mode:'contract_net',agentId:String(a.id),currency,nightly:fromC(cents(amount)),fx:rate,nightlyLKR:fromC(cents(num(amount)*rate)),commissionPct:0};
+};
+const quoteLKR=(q,n)=>fromC(cents(q.nightly*q.fx*n));
+function agentById(id){return normalizeSalesDistribution(settings?.salesDistribution).travelAgents.find(a=>String(a.id)===String(id)&&a.active!==false)||null;}
+function displayLKR(v){return 'LKR '+Number(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function canonicalStatus(s){return String(s||'').toLowerCase().replace(/[ _]/g,'-');}
+function occupied(rows,room,ci,co){
+ return rows.some(r=>['reserved','confirmed','checked-in'].includes(canonicalStatus(r.status))&&ci<String(r.checkOut||'')&&co>String(r.checkIn||'')&&(r.bookingType==='villa'||(Array.isArray(r.roomIds)&&r.roomIds.length?r.roomIds:[r.roomId]).map(String).includes(String(room))));
+}
+function allocate(amount,balances){
+ let left=amount;const out=balances.map(b=>{const n=Math.min(left,Math.max(0,b));left-=n;return n;});
+ if(left!==0)throw Error('Deposit exceeds booking value.');return out;
+}
+function groupMemberRows(id){return (reservations||[]).filter(r=>inProperty(r)&&groupId(r)===String(id)).sort((a,b)=>Number(a.groupBooking.roomIndex)-Number(b.groupBooking.roomIndex));}
+function groupComplete(rows){return rows.length>0&&rows.length===Number(rows[0].groupBooking.roomCount)&&new Set(rows.map(r=>r.groupBooking.roomIndex)).size===rows.length&&rows.every(r=>['checked-out','cancelled','no-show'].includes(canonicalStatus(r.status)));}
+function groupDue(rows){return rows.map(r=>String(r.agentInvoice?.dueDate||'')).sort().at(-1)||'';}
+function groupInvoiceNumber(g){return 'AG-'+String(g.number);}
+function groupTotals(rows){
+ let total=0,paid=0,balance=0;const parts=[];
+ for(const r of rows){
+  if(['cancelled','no-show'].includes(canonicalStatus(r.status)))continue;
+  if(!r.folioRoutingSnapshot)throw Error('Missing folio routing for '+r.bookingNo);
+  const d=w.signatureGetDualFolioPreview(r);
+  const t=cents(d.agent),p=cents(d.agentPaid),b=Math.max(0,t-p);
+  total+=t;paid+=p;balance+=b;parts.push({r,total:fromC(t),paid:fromC(p),balance:fromC(b),unallocated:cents(d.unallocated||0)});
+ }
+ return {total:fromC(total),paid:fromC(paid),balance:fromC(balance),parts};
+}
+w.signatureFIX90Core={netQuote,quoteLKR,occupied,allocate,groupComplete,groupTotals};
+
+/* Agent-specific contracted rate settings: keep earlier commission fields for
+ * earlier bookings; only a saved net-rate snapshot suppresses commissions. */
+function renderContractSettings(){
+ const anchor=$('travelAgentsTable')?.closest('.section');
+ if(!anchor)return;
+ let pane=$('signatureContractRateSettings');
+ if(!pane){pane=document.createElement('section');pane.id='signatureContractRateSettings';pane.style.cssText='margin-top:14px;padding:12px;border:1px solid #cbd5e1;border-radius:9px';anchor.appendChild(pane);}
+ if(!settings||!hasModuleAction('settings.travel_agents')){pane.hidden=true;return;}pane.hidden=false;
+ const agents=normalizeSalesDistribution(settings.salesDistribution).travelAgents;
+ pane.innerHTML='<h4>Travel Agent Contract Rates</h4><p class="muted">Net rates are the hotel’s agreed nightly amount. Agent resale price is not recorded. An existing commission agreement remains available for older bookings.</p>'+
+ (agents.length?'<div class="table-wrap"><table><thead><tr><th>Agent</th><th>Pricing model</th><th>Contract currency</th><th>Default net / night</th><th></th></tr></thead><tbody>'+agents.map((a,i)=>'<tr data-contract-agent="'+esc(a.id)+'"><td>'+esc(a.name)+'</td><td><select data-field="pricing"><option value="commission" '+(!netAgent(a)?'selected':'')+'>Existing commission model</option><option value="contract_net" '+(netAgent(a)?'selected':'')+'>Contract Net Rate (0% commission)</option></select></td><td><select data-field="currency"><option value="USD" '+(a.netCurrency==='USD'?'selected':'')+'>USD</option><option value="LKR" '+(a.netCurrency==='LKR'?'selected':'')+'>LKR</option></select></td><td><input data-field="rate" type="number" min="0.01" step="0.01" value="'+(Number(a.netRate)||'')+'" style="width:125px"></td><td><button class="btn btn-primary btn-small" data-contract-save>Save</button></td></tr>').join('')+'</tbody></table></div>':'<p>No travel agents configured.</p>');
+ pane.querySelectorAll('[data-contract-save]').forEach(btn=>btn.onclick=async()=>{
+  if(!requireModuleAction('settings.travel_agents'))return;
+  const tr=btn.closest('[data-contract-agent]'),p=String(currentPropertyId),sd=normalizeSalesDistribution(settings.salesDistribution),a=sd.travelAgents.find(x=>x.id===tr.dataset.contractAgent);
+  if(!a)return;
+  const mode=tr.querySelector('[data-field="pricing"]').value;
+  const currency=tr.querySelector('[data-field="currency"]').value,rate=num(tr.querySelector('[data-field="rate"]').value);
+  try{if(mode==='contract_net')netQuote({...a,pricingMode:mode,netCurrency:currency,netRate:rate},rate);}
+  catch(e){return alert(e.message);}
+  if(!confirm('Save pricing model for '+a.name+'? Existing net snapshots and historical bookings are not repriced.'))return;
+  btn.disabled=true;
+  try{a.pricingMode=mode;a.netCurrency=currency;a.netRate=Number.isFinite(rate)&&rate>0?rate:0;settings.salesDistribution=sd;saveData();const ok=await persistSalesDistributionToCloud();if(String(currentPropertyId)===p)renderSalesDistribution();alert(ok?'Contract pricing saved.':'Saved on this device; cloud sync was not verified. Check connection before using it.');}catch(e){alert('Contract save failed: '+e.message);}finally{btn.disabled=false;}
+ });
+}
+const oldRenderSD=w.renderSalesDistribution;
+if(typeof oldRenderSD==='function')w.renderSalesDistribution=function(){const v=oldRenderSD.apply(this,arguments);renderContractSettings();return v;};
+
+/* Single reservation: only new net bookings, or already captured net bookings.
+ * No historical booking is converted by changing an agent setting. */
+function edited(){return editingReservationId?reservations.find(r=>String(r.id)===String(editingReservationId)):null;}
+function selectedAgent(){return $('bookingChannel')?.value==='Travel Agent'?agentById($('reservationTravelAgentId')?.value):null;}
+function singleNet(){
+ const r=edited(),a=selectedAgent();
+ if(r&&!r.agentPricingSnapshot)return null;
+ if(r?.agentPricingSnapshot?.mode==='contract_net'){
+  if(!a||String(a.id)!==String(r.agentPricingSnapshot.agentId))throw Error('Changing the agent on a saved net booking is not permitted. Cancel and rebook if required.');
+  return {...r.agentPricingSnapshot};
+ }
+ if(!netAgent(a))return null;
+ return netQuote(a,$('signatureNetRateInput')?.value||a.netRate);
+}
+function ensureSingleNet(){
+ const anchor=$('reservationTravelAgentWrap');if(!anchor)return;
+ let panel=$('signatureNetRateBox');
+ if(!panel){panel=document.createElement('div');panel.className='form-group full';panel.id='signatureNetRateBox';anchor.after(panel);}
+ const r=edited(),a=selectedAgent(),saved=r?.agentPricingSnapshot?.mode==='contract_net'?r.agentPricingSnapshot:null;
+ const show=!!saved||(!r&&netAgent(a));
+ panel.hidden=!show;
+ if(!show){panel.innerHTML='';return;}
+ const key=String(a?.id||'')+'|'+String(r?.id||''),same=panel.dataset.agent===key&&$('signatureNetRateInput');
+ const prior=same?$('signatureNetRateInput').value:'';
+ panel.dataset.agent=key;
+ const currency=saved?.currency||a?.netCurrency||'USD';
+ panel.innerHTML='<label>Contract net nightly rate ('+esc(currency)+')</label><input id="signatureNetRateInput" type="number" min="0.01" step="0.01" '+(saved?'readonly':'')+' value="'+esc(saved?.nightly??(prior||a?.netRate||''))+'"><small>Hotel rate only · 0% additional commission · '+(currency==='USD'?'FX '+esc(saved?.fx??fx()):'LKR')+'</small>';
+ $('signatureNetRateInput').oninput=()=>w.calculateReservation();
+}
+w.signatureNetSelectedQuote=()=>{try{return singleNet();}catch(e){return null;}};
+const oldOpen=w.openReservationModal;
+w.openReservationModal=function(){const id=arguments[2]||(arguments.length===1?arguments[0]:null),r=id?reservations.find(x=>String(x.id)===String(id)):null;if(isGroup(r))return editGroupGuest(r.id);const v=oldOpen.apply(this,arguments);if($('reservationModal')?.classList.contains('show')){ensureSingleNet();if($('signatureNetRateBox')&&!$('signatureNetRateBox').hidden)w.calculateReservation();}return v;};
+document.addEventListener('change',e=>{
+ if(['bookingChannel','reservationTravelAgentId'].includes(e.target?.id)){ensureSingleNet();w.calculateReservation();}
+});
+const oldCalc=w.calculateReservation;
+w.calculateReservation=function(){
+ const v=oldCalc.apply(this,arguments);
+ try{
+  const q=singleNet();if(!q||!$('reservationModal')?.classList.contains('show'))return v;
+  const n=Math.max(0,Math.round((new Date($('checkOut').value)-new Date($('checkIn').value))/86400000))||0;
+  $('reservationRate').textContent=q.currency+' '+q.nightly.toFixed(2);$('reservationTotal').textContent=q.currency+' '+(q.nightly*n).toFixed(2);$('reservationNights').textContent=String(n);
+  return quoteLKR(q,n);
+ }catch(e){return v;}
+};
+const oldSave=w.saveReservation;
+w.saveReservation=function(){
+ let q;try{q=singleNet();}catch(e){$('reservationError').textContent=e.message;return;}
+ const existing=edited();
+ if(existing&&isGroup(existing)){
+  $('reservationError').textContent='Group room details are protected. Cancel/rebook the room or use its existing folio/check-in workflow.';return;
+ }
+ if(!q)return oldSave.apply(this,arguments);
+ const err=$('reservationError'),a=selectedAgent(),bookingType=$('bookingType').value;
+ if(bookingType!=='room'){err.textContent='Contract net bookings currently support Individual Room. Use Group Booking for multiple rooms.';return;}
+ if(!a||!['prepaid','pay_at_hotel','direct_bill'].includes(a.paymentMode)){err.textContent='Set the Travel Agent payment mode first.';return;}
+ if(num($('reservationDeposit').value||0)>0){err.textContent='Save the net-rate reservation without deposit, then record the actual received payment on the appropriate folio. This prevents currency double conversion.';return;}
+ if($('internalStayType')&&$('internalStayType').value!=='Standard'){err.textContent='Contract net bookings cannot use internal/complimentary stay modes.';return;}
+ if(!existing&&Math.abs(Number(q.nightly)-Number(a.netRate||0))>0.0001&&!requireActionPermission('reservations.rate_override'))return;
+ const count=reservations.length,editId=existing?.id;
+ const roomPayer=['prepaid','direct_bill'].includes(a.paymentMode)?'agent':'guest';
+ if($('route_room'))$('route_room').value=roomPayer;
+ if($('route_breakfast'))$('route_breakfast').value=roomPayer;
+ if($('route_restaurant'))$('route_restaurant').value='guest';
+ if($('route_otherPos'))$('route_otherPos').value='guest';
+ // Ensure final base save uses the exact contracted LKR amount.
+ w.__signatureNetQuoteDuringSave=q;
+ try{
+  const result=oldSave.apply(this,arguments);
+  const r=editId?reservations.find(x=>x.id===editId):(reservations.length>count?reservations.at(-1):null);
+  if(!r||$('reservationModal').classList.contains('show'))return result;
+  r.agentPricingSnapshot={...q,capturedAt:existing?.agentPricingSnapshot?.capturedAt||localDateTime()};
+  r.rate=q.nightly;r.total=fromC(cents(q.nightly)*Number(r.nights));r.currency=q.currency;r.baseCurrency='LKR';r.postingRateAtBooking=q.fx;r.baseAmount=quoteLKR(q,Number(r.nights));r.foreignAmount=q.currency==='USD'?r.total:0;r.channelRateAtBooking=q.nightly;delete r.rateOverride;
+  const f=getFolio(r.id);if(f){f.accommodation=r.baseAmount;f.total=getFolioTotal(r.id);f.currency='LKR';f.baseCurrency='LKR';f.postingRateAtBooking=1;f.baseAmount=f.total;f.foreignAmount=0;}
+  saveData();Promise.resolve().then(()=>syncReservationToSupabase(r)).catch(e=>console.warn('Net booking sync pending',e));renderAll();return result;
+ }finally{delete w.__signatureNetQuoteDuringSave;}
+};
+
+/* Dedicated group creation. Dates / agent / voucher are common; room pricing,
+ * names and occupancy are separate. All rows inserted in ONE cloud request. */
+let groupBusy=false,groupState=null;
+function freshGroup(){return {id:uuid(),rows:[{},{}],propertyId:String(currentPropertyId),actor:String(currentUser?.id||currentUser?.username||'')};}
+function sameContext(){return groupState&&groupState.propertyId===String(currentPropertyId)&&groupState.actor===String(currentUser?.id||currentUser?.username||'');}
+function allowedGroup(){return hasActionPermission('reservations.create')&&hasActionPermission('reservations.group')&&['admin','manager','front office'].includes(String(currentUser?.role||'').toLowerCase());}
+function availableGroupRooms(){const ci=$('sgCheckIn')?.value||'',co=$('sgCheckOut')?.value||'';return (settings?.rooms||[]).filter(r=>r.active!==false&&!['oos','out_of_order','out-of-order'].includes(String(getRoomOperationalConfig(r.id)?.housekeepingStatus||r.housekeepingStatus||'').toLowerCase())&&!occupied(reservations||[],r.id,ci,co));}
+function groupAgent(){return agentById($('sgAgent')?.value);}
+function groupRateCurrency(){const a=groupAgent();return netAgent(a)?a.netCurrency:'LKR';}
+function configuredGroupRate(row){
+ const a=groupAgent();if(netAgent(a))return num(a.netRate||0);
+ const rr=(settings?.rooms||[]).find(x=>String(x.id)===String(row.roomId));
+ if(!rr)return 0;
+ const gt=$('sgGuestType')?.value||'foreign',plan=row.plan||'BB',adults=num(row.adults||2),children=num(row.children||0);
+ const base=Number(w.getConfiguredRate(plan,adults,children,rr.id,gt)??((gt==='local'?rr.localRate||settings?.roomBaseLocal:rr.foreignRate||settings?.roomBaseForeign)||rr.rate||settings?.roomRate||0));
+ if(a){const rt=getRoomTypeForRoom(rr.id),sd=normalizeSalesDistribution(settings.salesDistribution),key='agent_'+String(a.id).replace(/[^a-zA-Z0-9_-]/g,'_'),row=sd.channelRateMatrix?.[key]?.[String(rt?.id)]?.[plan];const explicit=Number(row?.[channelRateOccupancy(adults,children)]||0);if(explicit>0)return explicit;}
+ return base;
+}
+function captureRows(){
+ if(!groupState)return;
+ $('sgRooms').querySelectorAll('[data-sg-row]').forEach((el,i)=>{
+  const row=groupState.rows[i]; if(!row)return;
+  ['roomId','guest','adults','children','ages','plan','rate'].forEach(k=>{row[k]=el.querySelector('[data-field="'+k+'"]').value;});
+ });
+}
+function showRows(resetRate=false){
+ if(!groupState)return;
+ const rooms=availableGroupRooms(),cur=groupRateCurrency();
+ $('sgRooms').innerHTML=groupState.rows.map((r,i)=>{
+  if(resetRate||!r.rate)r.rate=String(configuredGroupRate(r)||'');
+  const opts=rooms.map(x=>'<option value="'+esc(x.id)+'" '+(String(x.id)===String(r.roomId)?'selected':'')+'>'+esc(x.name||x.code||x.id)+'</option>').join('');
+  return '<div data-sg-row class="card" style="border:1px solid #cbd5e1;margin:8px 0;padding:10px"><div style="display:flex;justify-content:space-between"><strong>Room '+(i+1)+'</strong><button class="btn btn-secondary btn-small" type="button" onclick="signatureGroupRemoveRoom('+i+')" '+(groupState.rows.length<=2?'disabled':'')+'>Remove</button></div><div class="form-grid"><div class="form-group"><label>Room</label><select data-field="roomId"><option value="">Select available room</option>'+opts+'</select></div><div class="form-group"><label>Guest name (optional)</label><input data-field="guest" value="'+esc(r.guest||'')+'" placeholder="Uses lead guest if blank"></div><div class="form-group"><label>Adults</label><input type="number" min="1" max="20" data-field="adults" value="'+esc(r.adults||2)+'"></div><div class="form-group"><label>Children</label><input type="number" min="0" max="10" data-field="children" value="'+esc(r.children||0)+'"></div><div class="form-group"><label>Children ages (comma separated)</label><input data-field="ages" value="'+esc(r.ages||'')+'"></div><div class="form-group"><label>Meal plan</label><select data-field="plan">'+['RO','BB','HB','FB','AI'].map(x=>'<option '+(x===(r.plan||'BB')?'selected':'')+'>'+x+'</option>').join('')+'</select></div><div class="form-group"><label>Nightly rate ('+esc(cur)+')</label><input data-field="rate" type="number" min="0.01" step="0.01" value="'+esc(r.rate||'')+'"></div></div></div>';
+ }).join('');
+ $('sgRooms').querySelectorAll('[data-sg-row]').forEach((el,i)=>{['roomId','adults','children','plan'].forEach(k=>el.querySelector('[data-field="'+k+'"]').onchange=()=>{captureRows();const r=groupState.rows[i];r.rate=String(configuredGroupRate(r)||'');el.querySelector('[data-field="rate"]').value=r.rate;groupSummary();});el.querySelector('[data-field="rate"]').oninput=groupSummary;});
+ groupSummary();
+}
+function groupSummary(){
+ captureRows();const a=groupAgent(),n=Math.max(0,Math.round((new Date($('sgCheckOut').value)-new Date($('sgCheckIn').value))/86400000))||0,cur=groupRateCurrency(),total=groupState.rows.reduce((s,r)=>s+Number(r.rate||0)*n,0);
+ $('sgSummary').textContent=groupState.rows.length+' rooms × '+n+' nights · '+cur+' '+total.toFixed(2)+(netAgent(a)?' · Additional commission 0%':'');
+ $('sgAgentInfo').textContent=a?(netAgent(a)?'Contract Net Rate · '+a.netCurrency+' '+Number(a.netRate).toFixed(2)+' default · '+a.paymentMode:'Existing commission model · '+(a.paymentMode||'payment mode not set')):'Direct booking';
+}
+function groupModal(){
+ if($('signatureGroupBookingModal'))return;
+ const modal=document.createElement('div');modal.id='signatureGroupBookingModal';modal.className='modal';modal.innerHTML='<div class="modal-box" style="max-width:1050px"><div class="modal-header"><h3>New Group Reservation</h3><button class="close-btn" onclick="signatureCloseGroup()">×</button></div><div class="form-grid"><div class="form-group"><label>Lead guest *</label><input id="sgLead"></div><div class="form-group"><label>Lead email / phone (optional)</label><input id="sgContact"></div><div class="form-group"><label>Travel Agent</label><select id="sgAgent"></select><small id="sgAgentInfo"></small></div><div class="form-group"><label>External voucher / reference</label><input id="sgVoucher"></div><div class="form-group"><label>Guest type</label><select id="sgGuestType"><option value="foreign">Foreign</option><option value="local">Local</option></select></div><div class="form-group"><label>Check-in</label><input type="date" id="sgCheckIn"></div><div class="form-group"><label>Check-out</label><input type="date" id="sgCheckOut"></div><div class="form-group"><label>Deposit actually received (LKR)</label><input type="number" min="0" step="0.01" id="sgDeposit" value="0"></div><div class="form-group"><label>Deposit method</label><select id="sgDepositMethod"><option>Bank Transfer</option><option>Cash</option><option>Online Payment</option></select></div><div class="form-group"><label>Deposit transaction reference (if received)</label><input id="sgDepositRef"></div></div><div id="sgRooms"></div><button type="button" class="btn btn-secondary" onclick="signatureGroupAddRoom()">+ Add room</button><div class="summary-box" id="sgSummary" style="margin-top:12px"></div><p id="sgError" style="color:#b91c1c"></p><div class="toolbar" style="justify-content:flex-end"><button class="btn btn-secondary" onclick="signatureCloseGroup()">Cancel</button><button class="btn btn-primary" id="sgSave" onclick="signatureSaveGroup()">Save group reservation</button></div></div>';
+ document.body.appendChild(modal);
+ ['sgCheckIn','sgCheckOut'].forEach(id=>$(id).onchange=()=>{captureRows();showRows(false);});
+ ['sgGuestType','sgAgent'].forEach(id=>$(id).onchange=()=>{captureRows();showRows(true);});
+}
+w.signatureOpenGroup=()=>{
+ if(!allowedGroup())return alert('Group Booking requires reservation create and group booking permissions.');
+ if(groupBusy)return;groupState=freshGroup();groupModal();
+ $('sgLead').value='';$('sgContact').value='';$('sgVoucher').value='';$('sgDeposit').value='0';$('sgDepositRef').value='';$('sgGuestType').value='foreign';$('sgError').textContent='';$('sgSave').disabled=false;
+ $('sgCheckIn').min=today();$('sgCheckIn').value=today();const tomorrow=new Date(today()+'T12:00:00');tomorrow.setDate(tomorrow.getDate()+1);$('sgCheckOut').value=localDateString(tomorrow);
+ $('sgAgent').innerHTML='<option value="">Direct / no agent</option>'+normalizeSalesDistribution(settings.salesDistribution).travelAgents.filter(a=>a.active!==false).map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join('');
+ $('signatureGroupBookingModal').classList.add('show');showRows();
+};
+w.signatureCloseGroup=()=>{if(!groupBusy){$('signatureGroupBookingModal')?.classList.remove('show');groupState=null;}};
+w.signatureGroupAddRoom=()=>{if(!groupBusy&&groupState){captureRows();if(groupState.rows.length>=(settings?.rooms||[]).length)return alert('No further physical rooms can be added.');groupState.rows.push({});showRows();}};
+w.signatureGroupRemoveRoom=i=>{if(!groupBusy&&groupState?.rows.length>2){captureRows();groupState.rows.splice(i,1);showRows();}};
+async function readCloudReservations(c,p){
+ const result=[];for(let offset=0;;offset+=500){const q=await c.from('reservations').select('id,booking_no,status,reservation_data').eq('property_id',p).order('id',{ascending:true}).range(offset,offset+499);if(q.error)throw q.error;result.push(...(q.data||[]));if((q.data||[]).length<500)break;if(offset>100000)throw Error('Too many reservations; contact administrator.');}return result;
+}
+function makeBookingNumbers(cloud,count){
+ const prefix=reservationBookingPrefix(),year=new Date().getFullYear(),pattern=new RegExp('^'+prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'-'+year+'-(\\d+)$','i');
+ let max=0;[...reservations.map(r=>r.bookingNo),...cloud.map(r=>r.booking_no)].forEach(x=>{const m=String(x||'').match(pattern);if(m)max=Math.max(max,Number(m[1]));});return Array.from({length:count},(_,i)=>prefix+'-'+year+'-'+String(max+i+1).padStart(4,'0'));
+}
+function groupStorage(key,added){const old=readArray(key);const ids=new Set(added.map(x=>String(x.id)));return JSON.stringify(old.filter(x=>!ids.has(String(x.id))).concat(added));}
+function createGroupRows(args){
+ const {p,agent,lead,contact,voucher,ci,co,guestType,rows,bookingNos,group,deposit,depositMethod,depositRef}=args,nights=Math.round((new Date(co)-new Date(ci))/86400000);
+ const groupCurrency=netAgent(agent)?agent.netCurrency:'LKR';
+ const payer=agent&&['prepaid','direct_bill'].includes(agent.paymentMode)?'agent':'guest';
+ const made=[],createdGuests=[],newFolios=[],newPayments=[];
+ const quotes=rows.map(row=>netAgent(agent)?netQuote(agent,row.rate):{currency:'LKR',nightly:num(row.rate),nightlyLKR:num(row.rate),fx:1});
+ const allocations=allocate(cents(deposit),quotes.map(q=>cents(quoteLKR(q,nights))));
+ rows.forEach((row,i)=>{
+  const name=String(row.guest||lead).trim(),sameLead=name.toLowerCase()===lead.toLowerCase(), email=sameLead&&contact.includes('@')?contact:'',phone=sameLead&&!contact.includes('@')?contact:'';
+  let guest=[...(guests||[]),...createdGuests].find(g=>inProperty(g)&&String(g.name||'').trim().toLowerCase()===name.toLowerCase()&&((email&&g.email===email)||(phone&&g.phone===phone)));
+  if(!guest)guest=createdGuests.find(g=>g.name===name&&g.email===email&&g.phone===phone);
+  if(!guest){guest={id:'g_'+uuid(),propertyId:p,name,phone,email,guestType,createdAt:localDateTime()};createdGuests.push(guest);}
+  const q=quotes[i],amountLKR=quoteLKR(q,nights),cur=q.currency,conversion=q.fx,rawTotal=fromC(cents(q.nightly)*nights),id='r_'+uuid();
+  const groupInfo={...group,roomIndex:i+1,roomCount:rows.length,agentId:String(agent?.id||''),agentName:agent?.name||'',agentPaymentMode:agent?.paymentMode||'',creditTerms:agent?.creditTerms||'',currency:groupCurrency};
+  const r={id,propertyId:p,bookingNo:bookingNos[i],guestId:guest.id,guestName:name,phone,email,guestType,bookingType:'room',roomId:String(row.roomId),roomIds:[String(row.roomId)],roomName:row.roomName,checkIn:ci,checkOut:co,nights,rate:q.nightly,total:rawTotal,adults:num(row.adults),children:num(row.children),childrenAges:row.childrenAges,mealPlan:row.plan,breakfastIncluded:row.plan!=='RO',deposit:allocations[i]/100/conversion,currency:cur,baseCurrency:'LKR',postingRateAtBooking:conversion,baseAmount:amountLKR,foreignAmount:cur==='USD'?rawTotal:0,status:'Reserved',notes:'Group '+group.number,createdAt:localDateTime(),bookingSource:agent?'Travel Agent':'Direct',bookingChannel:agent?'Travel Agent':'Direct',travelAgentId:agent?.id||'',travelAgentName:agent?.name||'',externalConfirmationNumber:voucher,voucherNumber:voucher,groupBooking:groupInfo,channelRateAtBooking:q.nightly,folioRoutingSnapshot:{schemaVersion:1,capturedAt:localDateTime(),propertyId:p,bookingSource:agent?'Travel Agent':'Direct',bookingChannel:agent?'Travel Agent':'Direct',travelAgentId:agent?.id||'',travelAgentName:agent?.name||'',agentPaymentMode:agent?.paymentMode||'',mealPlan:row.plan,voucherNumber:voucher,agentBillingReference:group.number,payer:{room:payer,breakfast:payer,restaurant:'guest',otherPos:'guest'},voucherIncluded:{room:true,breakfast:row.plan!=='RO'}}};
+  if(netAgent(agent))r.agentPricingSnapshot={...q,capturedAt:localDateTime()};
+  const f={id:'f_'+uuid(),propertyId:p,reservationId:id,accommodation:amountLKR,restaurant:0,extras:0,discounts:0,taxes:0,serviceCharges:0,total:amountLKR,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,baseAmount:amountLKR,foreignAmount:0,createdAt:localDateTime()};
+  newFolios.push(f);
+  if(allocations[i]>0)newPayments.push({id:'p_'+uuid(),propertyId:p,reservationId:id,folioType:payer,date:localDateTime(),reference:depositRef+'-'+String(i+1).padStart(2,'0'),groupPaymentReference:depositRef,type:'Deposit',method:depositMethod,amount:allocations[i]/100/conversion,paymentCurrency:'LKR',paymentAmount:allocations[i]/100,exchangeRateAtPayment:1,settlementAmountLKR:allocations[i]/100,settlementCurrency:'LKR',currency:cur,baseCurrency:'LKR',postingRateAtBooking:conversion,status:'Received',receivedBy:currentUser?.username||'Front Office',guestName:name,roomId:r.roomId,notes:'Group deposit allocation '+group.number});
+  made.push(r);
+ });
+ return {made,createdGuests,newFolios,newPayments};
+}
+w.signatureFIX90Core.createGroupRows=createGroupRows;
+w.signatureSaveGroup=async()=>{
+ if(groupBusy||!sameContext()||!allowedGroup())return;
+ captureRows();const err=$('sgError'),save=$('sgSave');err.textContent='';
+ let attempted=false,committed=false;groupBusy=true;save.disabled=true;
+ try{
+  const lead=$('sgLead').value.trim(),contact=$('sgContact').value.trim(),voucher=$('sgVoucher').value.trim(),agent=groupAgent(),ci=$('sgCheckIn').value,co=$('sgCheckOut').value,guestType=$('sgGuestType').value,deposit=Number($('sgDeposit').value||0),depositMethod=$('sgDepositMethod').value,depositRef=$('sgDepositRef').value.trim();
+  if(!lead||!ci||!co||ci<today()||ci>=co)throw Error('Enter a lead guest and valid stay dates.');
+  if($('sgAgent').value&&!agent)throw Error('Selected agent is unavailable.');
+  if(agent&&(!voucher||!['prepaid','direct_bill','pay_at_hotel'].includes(agent.paymentMode)))throw Error('Travel agents require an external voucher reference and configured payment mode.');
+  if(!Number.isFinite(deposit)||deposit<0||Math.abs(deposit*100-cents(deposit))>0.0001||deposit>0&&!depositRef)throw Error('Enter the actual LKR deposit and a unique receipt reference, or leave the deposit at zero.');
+  if(deposit>0&&!requireActionPermission('payments.deposit'))throw Error('Payment creation permission is required to record a deposit.');
+  const rows=groupState.rows.map(r=>({...r}));
+  if(rows.length<2||new Set(rows.map(r=>String(r.roomId))).size!==rows.length)throw Error('Select at least two different rooms.');
+  const choices=availableGroupRooms();
+  for(const r of rows){
+   const rm=choices.find(x=>String(x.id)===String(r.roomId));if(!rm)throw Error('Room not available. Refresh the group room selection.');
+   r.roomName=rm.name||rm.code||String(r.roomId);
+   const a=num(r.adults),c=num(r.children),rate=num(r.rate);
+   if(!Number.isInteger(a)||a<1||a>20||!Number.isInteger(c)||c<0||c>10||!Number.isFinite(rate)||rate<=0||Math.abs(rate*100-cents(rate))>0.0001||!['RO','BB','HB','FB','AI'].includes(r.plan))throw Error('Check occupancy, meal plan and positive nightly rate for '+r.roomName+'.');
+   if(Math.abs(rate-configuredGroupRate(r))>0.0001&&!requireActionPermission('reservations.rate_override'))throw Error('Room rate override permission is required.');
+   r.childrenAges=String(r.ages||'').trim()?String(r.ages).split(',').map(x=>Number(x.trim())):[];
+   if(r.childrenAges.length!==c||r.childrenAges.some(x=>!Number.isInteger(x)||x<0||x>17))throw Error('Enter each child age for '+r.roomName+'.');
+  }
+  if(num(settings?.maxGuests||0)>0&&rows.reduce((s,r)=>s+num(r.adults)+num(r.children),0)>num(settings.maxGuests))throw Error('Group exceeds property maximum occupancy.');
+  const p=String(currentPropertyId),client=initSupabaseClient(),session=await getSupabaseSessionUser();if(!client||!session||!sameContext())throw Error('Sign in to the cloud and select the correct property.');
+  const cloudP=await resolveSupabasePropertyId(p),remote=await readCloudReservations(client,cloudP);if(!sameContext())throw Error('Property or user changed.');
+  const cloud=remote.map(x=>({...x.reservation_data,id:x.id,status:x.status||x.reservation_data?.status}));
+  if(rows.some(r=>occupied(cloud,r.roomId,ci,co)||occupied(reservations,r.roomId,ci,co)))throw Error('One or more rooms are already reserved. Nothing was inserted.');
+  if(agent&&cloud.some(r=>String(r.travelAgentId||'')===String(agent.id)&&String(r.externalConfirmationNumber||'').trim().toLowerCase()===voucher.toLowerCase()&&!['cancelled','no-show'].includes(canonicalStatus(r.status))))throw Error('That agent voucher is already used. Check the existing reservation before making another group.');
+  if(deposit>0&&[...payments,...cloud.flatMap(r=>r.__cloudPayments||[])].some(x=>[x.groupPaymentReference,x.reference].some(k=>String(k||'').toLowerCase()===depositRef.toLowerCase()||String(k||'').toLowerCase().startsWith(depositRef.toLowerCase()+'-'))))throw Error('Deposit reference already exists.');
+  const lock=String(groupState.id),group={id:lock,number:'GRP-'+lock.replace(/-/g,'').slice(0,12).toUpperCase(),leadGuest:lead,voucher};
+  const result=createGroupRows({p,agent,lead,contact,voucher,ci,co,guestType,rows,bookingNos:makeBookingNumbers(remote,rows.length),group,deposit,depositMethod,depositRef});
+  const {made,createdGuests,newFolios,newPayments}=result;
+  if(agent?.paymentMode==='direct_bill'&&Number(agent.creditLimit)>0){
+   // Credit check conservative: current local exposure and all new room charges.
+   const localExposure=travelAgentCreditExposure(agent.id,'');
+   const cloudExposure=cloud.filter(r=>String(r.travelAgentId||'')===String(agent.id)&&!['cancelled','no-show'].includes(canonicalStatus(r.status))).reduce((sum,r)=>{
+      if(r.agentInvoice?.invoiceNo)return sum+Math.max(0,Number(r.agentInvoice.balance||0));
+      if(canonicalStatus(r.status)==='checked-out')return sum;
+      const base=Number(r.baseAmount??(r.total||0)*(r.postingRateAtBooking||1));
+      const paid=(r.__cloudPayments||[]).filter(x=>String(x.folioType||'').toLowerCase()==='agent'&&paymentIsReceived(x)).reduce((n,x)=>n+Number(x.settlementAmountLKR??x.amount??0),0);
+      return sum+Math.max(0,base-paid);
+   },0);
+   const exposure=Math.max(localExposure,cloudExposure);const add=made.reduce((s,r)=>s+r.baseAmount,0);
+   if(exposure+add>Number(agent.creditLimit)+0.009)throw Error('Travel Agent credit limit exceeded by this group.');
+  }
+  if(!confirm('Create '+made.length+' reservations under '+group.number+'?\nTotal '+displayLKR(made.reduce((s,r)=>s+r.baseAmount,0))+'\nDeposit '+displayLKR(deposit)+'\nNo payment is recorded unless shown above.'))return;
+  if(!sameContext())throw Error('Property or user changed.');
+  const batch=made.map(r=>({id:r.id,property_id:cloudP,booking_no:r.bookingNo,status:r.status,reservation_data:{...r,__cloudFolio:newFolios.find(f=>f.reservationId===r.id),__cloudPayments:newPayments.filter(x=>x.reservationId===r.id),__cloudSales:[]},updated_at:new Date().toISOString()}));
+  attempted=true;
+  const response=await client.from('reservations').insert(batch).select('id');
+  if(response.error)throw response.error;
+  if((response.data||[]).length!==batch.length)throw Error('Cloud response did not confirm every room.');
+  committed=true;
+  if(!sameContext())throw Error('Group saved in cloud, but selected property changed. Refresh the correct hotel.');
+  // Commit only the four directly related local keys. Existing POS arrays,
+  // printer config, accounting and room data are untouched.
+  const entries=[[STORAGE.reservations,groupStorage(STORAGE.reservations,made)],[STORAGE.folios,groupStorage(STORAGE.folios,newFolios)],[STORAGE.guests,groupStorage(STORAGE.guests,createdGuests)],[STORAGE.payments,groupStorage(STORAGE.payments,newPayments)]];
+  w.signatureFix80Storage.commit(entries);
+  const append=(old,added)=>old.filter(x=>!added.some(y=>String(y.id)===String(x.id))).concat(added);
+  reservations=append(reservations,made);folios=append(folios,newFolios);guests=append(guests,createdGuests);payments=append(payments,newPayments);
+  $('signatureGroupBookingModal').classList.remove('show');
+  groupState=null;if(typeof logAudit==='function')logAudit('GROUP_RESERVATION_CREATED',group.number,made.length+' rooms; group deposit '+deposit,p);renderAll();alert('Group created: '+group.number+' — '+made.length+' rooms. Verify the room rack and folios.');
+ }catch(e){
+  err.textContent=(committed?'Group exists in cloud. Do not create it again; refresh reservations. ':attempted?'Group save outcome not verified. Do not repeat; check the voucher/room rack first. ':'No group created. ')+(e?.message||e);
+ }finally{groupBusy=false;save.disabled=attempted; }
+};
+
+/* Consolidation: one invoice number, room-specific AR allocations. No extra
+ * invoice record and no additional GL/revenue journal. */
+const priorInvoice=w.createAgentInvoiceOnCheckout;
+w.createAgentInvoiceOnCheckout=function(r){
+ if(!isGroup(r))return priorInvoice.apply(this,arguments);
+ const g=r.groupBooking;
+ if(g.agentPaymentMode!=='direct_bill'||!g.agentId)return null;
+ if(r.agentInvoice?.invoiceNo)return r.agentInvoice;
+ const d=w.signatureGetDualFolioPreview(r),total=fromC(cents(d.agent)),paid=fromC(cents(d.agentPaid)),balance=Math.max(0,fromC(cents(total-paid)));
+ if(total<=0)return null;
+ const issue=localDateString(),terms=String(g.creditTerms||''),days=Number(terms.match(/\d+/)?.[0]||0),due=new Date(issue+'T12:00:00');due.setDate(due.getDate()+days);
+ r.agentInvoice={invoiceNo:groupInvoiceNumber(g),groupId:g.id,groupNumber:g.number,allocationOnly:true,propertyId:String(r.propertyId||currentPropertyId),reservationId:String(r.id),bookingNo:r.bookingNo,agentId:g.agentId,agentName:g.agentName,status:balance>0?'Issued':'Paid',issueDate:issue,dueDate:localDateString(due),creditTerms:terms,currency:'LKR',total,paidAtIssue:paid,balance,createdAt:new Date().toISOString(),createdBy:currentUser?.username||'',source:'Group invoice room allocation'};
+ return r.agentInvoice;
+};
+w.signatureGroupAggregateAR=function(rows){
+ const standalone=rows.filter(x=>!isGroup(x.r)),map=new Map();
+ rows.filter(x=>isGroup(x.r)).forEach(x=>{const id=groupId(x.r);if(!map.has(id))map.set(id,[]);map.get(id).push(x);});
+ for(const [id,parts] of map){
+  const first=parts[0],members=groupMemberRows(id),t=parts.reduce((s,x)=>s+cents(x.total),0),p=parts.reduce((s,x)=>s+cents(x.paid),0),b=parts.reduce((s,x)=>s+cents(x.balance),0),complete=groupComplete(members);
+  standalone.push({...first,inv:{...first.inv,invoiceNo:groupInvoiceNumber(first.r.groupBooking),dueDate:groupDue(members),issueDate:parts.map(x=>x.inv.issueDate).sort().at(-1),status:complete?(b===0?'Paid':p>0?'Part Paid':'Issued'):'Group in progress'},total:fromC(t),paid:fromC(p),balance:fromC(b),groupId:id,groupReservations:members});
+ }
+ return standalone;
+};
+function groupPrint(id){
+ if(!hasActionPermission('reservations.view_guests')&&!hasModuleAction('accounting.travel_agents')&&!hasActionPermission('reservations.group'))return alert('Group access is not assigned.');
+ const members=groupMemberRows(id);if(!members.length)return alert('Group not found for this property.');
+ const g=members[0].groupBooking,tot=groupTotals(members),done=groupComplete(members);
+ if(members.length!==Number(g.roomCount)||members.some(r=>String(r.groupBooking.agentId)!==String(g.agentId)||String(r.groupBooking.number)!==String(g.number)))return alert('Group roster is incomplete or inconsistent. Refresh reservations before printing.');
+ if(!g.agentId)return alert('This group is direct; use individual guest folios.');
+ if(members.some(r=>['cancelled','no-show'].includes(canonicalStatus(r.status))&&(r.agentInvoice||payments.some(p=>p.reservationId===r.id&&paymentIsReceived(p)))))return alert('Cancelled/no-show room has financial activity. Reconcile before consolidating.');
+ if(g.agentPaymentMode==='direct_bill'&&done&&members.some(r=>canonicalStatus(r.status)==='checked-out'&&w.signatureGetDualFolioPreview(r).agent>0&&!r.agentInvoice?.invoiceNo))return alert('One of the room invoices is missing. Reconcile the folio before printing a final invoice.');
+ if(tot.parts.some(x=>x.unallocated>0))return alert('Group has unallocated payments. Reconcile those payments before printing an agent invoice.');
+ const direct=g.agentPaymentMode==='direct_bill',title=direct&&done?'Consolidated Travel Agent Invoice':direct?'Group Agent Folio — Draft':'Group Agent Folio Statement';
+ const allNet=tot.parts.length>0&&tot.parts.every(x=>x.r.agentPricingSnapshot?.mode==='contract_net'&&x.r.agentPricingSnapshot.currency===g.currency);
+ reportShell(title,'<h2>'+esc(title)+'</h2><p><strong>'+esc(direct&&done?groupInvoiceNumber(g):g.number)+'</strong> · '+esc(g.agentName||'Direct booking')+' · Voucher '+esc(g.voucher||'—')+'</p><p>Group '+esc(g.number)+' · Lead guest '+esc(g.leadGuest||'')+(direct&&done?' · Due '+esc(groupDue(members)):'')+'</p><table><thead><tr><th>Reservation</th><th>Room / Guest</th><th>Nights</th><th>Nightly hotel rate</th><th>Agent allocation (LKR)</th><th>Paid (LKR)</th><th>Balance (LKR)</th></tr></thead><tbody>'+tot.parts.map(x=>'<tr><td>'+esc(x.r.bookingNo)+'</td><td>'+esc(x.r.roomName||x.r.roomId)+' / '+esc(x.r.guestName)+'</td><td>'+esc(x.r.nights)+'</td><td>'+esc(x.r.currency)+' '+Number(x.r.rate).toFixed(2)+'</td><td>'+displayLKR(x.total)+'</td><td>'+displayLKR(x.paid)+'</td><td>'+displayLKR(x.balance)+'</td></tr>').join('')+'</tbody><tfoot><tr><td colspan="4"><strong>Total</strong></td><td>'+displayLKR(tot.total)+'</td><td>'+displayLKR(tot.paid)+'</td><td>'+displayLKR(tot.balance)+'</td></tr></tfoot></table>'+(allNet?'<p>Contract accommodation total: '+esc(g.currency)+' '+tot.parts.reduce((s,x)=>s+Number(x.r.total),0).toFixed(2)+' · Additional commission: 0%. Accounting balances shown in LKR at captured exchange rates.</p>':'')+'<p>Guest extras are settled on the separate room folios. No duplicate revenue posting is created by this consolidated document.</p>');
+}
+w.signaturePrintGroupInvoice=groupPrint;
+const priorPrintAgent=w.printAgentFolio;
+w.printAgentFolio=function(id){const r=reservations.find(x=>String(x.id)===String(id));if(isGroup(r))return groupPrint(groupId(r));return priorPrintAgent.apply(this,arguments);};
+async function editGroupGuest(id){
+ const r=reservations.find(x=>inProperty(x)&&String(x.id)===String(id));
+ if(!r||!isGroup(r)||!requireActionPermission('reservations.edit'))return;
+ if(!['reserved','confirmed'].includes(canonicalStatus(r.status)))return alert('Only upcoming group room guest details can be edited.');
+ const p=String(currentPropertyId),rid=String(r.id);
+ let el=$('signatureGroupGuestEdit');if(!el){el=document.createElement('div');el.className='modal';el.id='signatureGroupGuestEdit';document.body.appendChild(el);}
+ el.innerHTML='<div class="modal-box"><div class="modal-header"><h3>Edit Group Room Guest Details</h3><button class="close-btn" id="sgEditClose">×</button></div><p>'+esc(r.bookingNo)+' · '+esc(r.roomName||r.roomId)+'</p><div class="form-grid">'+[['guestName','Guest name','text'],['phone','Phone','text'],['email','Email','email'],['passportOrNationalId','Passport / NIC','text'],['dateOfBirth','Date of birth','date']].map(([k,label,type])=>'<div class="form-group"><label>'+label+'</label><input type="'+type+'" data-g-edit="'+k+'" value="'+esc(r[k]||'')+'"></div>').join('')+'</div><p id="sgEditError" style="color:#b91c1c"></p><button class="btn btn-primary" id="sgEditSave">Save guest details</button></div>';
+ el.classList.add('show');$('sgEditClose').onclick=()=>el.classList.remove('show');
+ $('sgEditSave').onclick=async()=>{
+   const btn=$('sgEditSave');if(btn.disabled)return;btn.disabled=true;
+   try{
+    if(String(currentPropertyId)!==p||!requireActionPermission('reservations.edit'))throw Error('Property or permission changed.');
+    const changes={};el.querySelectorAll('[data-g-edit]').forEach(input=>changes[input.dataset.gEdit]=input.value.trim());if(!changes.guestName)throw Error('Guest name is required.');
+    const c=initSupabaseClient(),cp=await resolveSupabasePropertyId(p),q=await c.from('reservations').select('id,reservation_data,status,updated_at').eq('property_id',cp).eq('id',rid).maybeSingle();
+    if(q.error)throw q.error;const row=q.data;
+    if(!row||!row.updated_at||groupId(row.reservation_data)!==groupId(r)||!['reserved','confirmed'].includes(canonicalStatus(row.status)))throw Error('Room changed in cloud. Refresh rather than editing.');
+    if(String(currentPropertyId)!==p)throw Error('Property changed.');
+    const next={...row.reservation_data,...changes,updatedAt:localDateTime()};
+    if(changes.guestName!==r.guestName||changes.email!==r.email||changes.phone!==r.phone)next.guestId='g_'+uuid();
+    const write=await c.from('reservations').update({reservation_data:next,updated_at:new Date().toISOString()}).eq('property_id',cp).eq('id',rid).eq('updated_at',row.updated_at).select('id').maybeSingle();
+    if(write.error||!write.data)throw Error(write.error?.message||'Reservation changed during edit. Refresh.');
+    if(String(currentPropertyId)!==p)throw Error('Saved in cloud; refresh the correct hotel.');
+    const local={...r,...changes,guestId:next.guestId,updatedAt:next.updatedAt};
+    const newGuest={id:next.guestId,propertyId:p,name:changes.guestName,phone:changes.phone,email:changes.email,guestType:r.guestType,createdAt:localDateTime()};
+    const entries=[[STORAGE.reservations,groupStorage(STORAGE.reservations,[local])]];if(!guests.some(g=>g.id===next.guestId))entries.push([STORAGE.guests,groupStorage(STORAGE.guests,[newGuest])]);
+    w.signatureFix80Storage.commit(entries);Object.assign(r,local);if(!guests.some(g=>g.id===next.guestId))guests.push(newGuest);
+    el.classList.remove('show');renderAll();alert('Guest details saved. Room rates and financial data unchanged.');
+   }catch(e){$('sgEditError').textContent=e?.message||String(e);}finally{btn.disabled=false;}
+ };
+}
+w.signatureEditGroupGuest=editGroupGuest;
+
+function groupDetails(id){
+ if(!hasActionPermission('reservations.group')&&!hasModuleAction('accounting.travel_agents'))return alert('Group access is not assigned.');
+ const members=groupMemberRows(id);if(!members.length)return alert('Group not found.');
+ let el=$('signatureGroupDetails');if(!el){el=document.createElement('div');el.className='modal';el.id='signatureGroupDetails';document.body.appendChild(el);}
+ const g=members[0].groupBooking,summary=groupTotals(members);
+ el.innerHTML='<div class="modal-box" style="max-width:900px"><div class="modal-header"><h3>'+esc(g.number)+' — '+esc(g.leadGuest)+'</h3><button class="close-btn" onclick="document.getElementById(\'signatureGroupDetails\').classList.remove(\'show\')">×</button></div><p>'+esc(g.agentName||'Direct booking')+' · Voucher '+esc(g.voucher||'—')+'</p><div class="table-wrap"><table><thead><tr><th>Room</th><th>Booking / Guest</th><th>Status</th><th>Agent balance</th><th>Action</th></tr></thead><tbody>'+members.map(r=>{const part=summary.parts.find(x=>x.r.id===r.id);return '<tr><td>'+esc(r.roomName||r.roomId)+'</td><td>'+esc(r.bookingNo)+' / '+esc(r.guestName)+'</td><td>'+esc(r.status)+'</td><td>'+displayLKR(part?.balance||0)+'</td><td><button class="btn btn-secondary btn-small" data-group-view="'+esc(r.id)+'">View room folio</button> '+(part?.balance>0.009?'<button class="btn btn-primary btn-small" data-group-pay="'+esc(r.id)+'">Allocate payment</button>':'')+'</td></tr>';}).join('')+'</tbody></table></div><div class="summary-box">Agent total '+displayLKR(summary.total)+' · Paid '+displayLKR(summary.paid)+' · Balance '+displayLKR(summary.balance)+'</div><div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" id="sgPrint">Print consolidated agent invoice / statement</button></div><small>Allocate an actual group bank transfer to each room folio using distinct reference suffixes. Never enter the full transfer against every room.</small></div>';
+ el.classList.add('show');
+ el.querySelectorAll('[data-group-view]').forEach(b=>b.onclick=()=>{el.classList.remove('show');viewFolio(b.dataset.groupView);});
+ el.querySelectorAll('[data-group-pay]').forEach(b=>b.onclick=()=>{el.classList.remove('show');openPaymentModal(b.dataset.groupPay);if($('paymentFolioType')){$('paymentFolioType').value='agent';updateDualFolioPaymentLimit(b.dataset.groupPay);}});
+ $('sgPrint').onclick=()=>groupPrint(id);
+}
+w.signatureOpenGroupDetails=groupDetails;
+const priorEdit=w.editReservation;
+w.editReservation=function(id){const r=reservations.find(x=>String(x.id)===String(id));if(isGroup(r))return editGroupGuest(id);return priorEdit.apply(this,arguments);};
+const priorDelete=w.deleteReservation;
+w.deleteReservation=function(id){const r=reservations.find(x=>String(x.id)===String(id));if(isGroup(r))return alert('Group room history is protected. Use the existing cancellation process to cancel this room.');return priorDelete.apply(this,arguments);};
+function addGroupEntry(){
+ const toolbar=$('reservations')?.querySelector('.section-header .toolbar');if(!toolbar)return;
+ let btn=$('signatureNewGroupBtn');if(!btn){btn=document.createElement('button');btn.id='signatureNewGroupBtn';btn.className='btn btn-primary';btn.textContent='+ Group Booking';btn.onclick=w.signatureOpenGroup;toolbar.appendChild(btn);}btn.hidden=!allowedGroup();
+}
+const oldRenderRes=w.renderReservations;
+w.renderReservations=function(){const v=oldRenderRes.apply(this,arguments);addGroupEntry();return v;};
+document.addEventListener('DOMContentLoaded',addGroupEntry);
+})();
+
 </script>
 </body>
 </html>
