@@ -1,3 +1,8 @@
+<!-- FIX95 F&B REPORT PRINTING TEST — FIX94 base; display-only printing; no SQL migration. -->
+<!-- FIX94 OPEN ITEM RESTORE TEST — FIX93 base; restores FIX84/87 rights and Open Item; no SQL migration. -->
+<!-- FIX93 INVOICE LIST SORT TEST — FIX92 base; display-only. -->
+<!-- FIX92 ITEM PERIOD REPORT TEST — FIX91 base; no SQL required. -->
+<!-- FIX91 ACCOUNTING CLOUD STABILITY TEST — FIX90 base; no SQL required. -->
 <!-- FIX90 TEST — FIX89 storage-protected base; opt-in group bookings and net contract pricing; consolidated travel-agent AR. -->
 <!-- FIX89 TEST: exact uploaded FIX82 live base. Stock/journal cache compression and auth quota retry only. -->
 <!-- FIX82 TEST HOTFIX: FIX80 live base only. Property-scoped print outbox/receipt queue lossless storage recovery. FIX81 features NOT included. -->
@@ -257,8 +262,8 @@
 <meta name="apple-mobile-web-app-title" content="Signature PMS"/>
 <meta name="application-name" content="Signature PMS"/>
 
-<title>Signature PMS — FIX90 Group Booking &amp; Net Rates TEST</title>
-<meta name="signature-pms-build" content="Signature_PMS_FIX90_Group_Booking_Agent_Net_Rates_TEST">
+<title>Signature PMS — FIX95 F&B Report Printing TEST</title>
+<meta name="signature-pms-build" content="Signature_PMS_FIX95_FNB_Report_Printing_TEST">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;color:#17251d}
@@ -1474,6 +1479,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
       <div class="pos-outlet-picker"><label for="posOutlet">Outlet</label><select id="posOutlet" onchange="selectPOSOutlet(this.value)"></select><button class="btn btn-secondary btn-small pos-back-pms" type="button" id="posBackToPMSBtn" onclick="exitPOSWorkspace()" title="Return to Signature PMS">← Back to PMS</button><button class="btn btn-secondary btn-small" type="button" onclick="logout()" title="Sign out of Signature PMS">Logout</button></div>
     </div>
   </div>
+  <div id="sigSvc98Panel" class="section" hidden></div>
   <div class="pos-workspace">
     <aside class="section pos-tables-panel">
       <div class="pos-panel-heading"><h3>Select Table</h3><div class="pos-panel-actions"><button class="btn btn-primary btn-small" type="button" onclick="signatureShowPOSInvoices()">View Invoices</button><button class="btn btn-secondary btn-small" onclick="refreshFNBTablesFromCloud()">Refresh</button><button class="btn btn-secondary btn-small" onclick="addFNBTable()">+ Table</button></div></div>
@@ -1487,6 +1493,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
       </div>
       <div id="posLegacyControls" style="display:none"><select id="posCustomerType" onchange="renderPOSCustomerMode()"><option value="In-House">In-House</option><option value="Walk-In">Walk-In</option></select><div id="posGuestWrap"><select id="posGuest"></select></div><div id="posWalkInWrap"><input id="posWalkInName"/></div><select id="posPaymentMethod"><option value="Room Charge">Room Charge</option><option value="Cash">Cash</option><option value="Card">Card</option><option value="Bank Transfer">Bank Transfer</option><option value="Online Payment">Online Payment</option><option value="Other">Other</option></select></div>
       <div id="posMenuRule"></div>
+      <div style="display:flex;justify-content:flex-end;margin:4px 0 8px"><button id="sigOpenItemButton" type="button" class="btn btn-primary btn-small" style="display:none" onclick="signaturePOSOpenItemShow()">+ Open Item</button></div>
       <div id="posMenuCategories" class="pos-category-tabs" aria-label="Menu categories"></div>
       <div class="pos-menu" id="posMenu"><div class="empty">Select a table to view the menu.</div></div>
       <div id="posOrder" style="display:none" aria-hidden="true"></div><div id="posTotal" style="display:none">LKR 0.00</div>
@@ -1508,6 +1515,24 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div id="signatureFNBRoomPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestRoom">Room / Checked-in Guest</label><select id="signatureFNBGuestRoom"><option value="">Select Room / Guest</option></select></div>
 <div id="signatureFNBWalkPicker" style="display:none;margin-bottom:15px"><label for="signatureFNBGuestName">Guest Name (optional)</label><input id="signatureFNBGuestName" maxlength="150" placeholder="Enter guest name (optional)"></div>
 <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-secondary" type="button" onclick="signatureFNBGuestCancel()">Cancel</button><button class="btn btn-primary" type="button" onclick="signatureFNBGuestConfirm()">Open Table &amp; Menu</button></div></div></div>
+<div class="modal" id="signaturePOSOpenItemModal" role="dialog" aria-modal="true" aria-labelledby="sigOpenItemTitle">
+ <div class="modal-box" style="max-width:520px">
+  <div class="modal-header"><h3 id="sigOpenItemTitle">Add Open Item</h3><button type="button" class="close-btn" aria-label="Close" onclick="signaturePOSOpenItemClose()">×</button></div>
+  <p id="sigOpenItemContext" style="color:#64748b;margin:0 0 12px"></p>
+  <form onsubmit="event.preventDefault();signaturePOSOpenItemSubmit()">
+   <div class="form-grid">
+    <div class="form-group full"><label for="sigOpenItemName">Item name</label><input id="sigOpenItemName" maxlength="100" placeholder="e.g. Special Seafood Platter" required></div>
+    <div class="form-group"><label for="sigOpenItemPrice">Unit price (LKR)</label><input id="sigOpenItemPrice" inputmode="decimal" type="text" placeholder="0.00" required></div>
+    <div class="form-group"><label for="sigOpenItemQty">Quantity</label><input id="sigOpenItemQty" type="number" min="1" max="999" step="1" value="1" required></div>
+    <div class="form-group full"><label for="sigOpenItemStation">Print destination</label><select id="sigOpenItemStation" required><option value="">Select KOT / BOT</option><option value="KOT">Kitchen (KOT)</option><option value="BOT">Bar (BOT)</option></select></div>
+    <div class="form-group full"><label for="sigOpenItemNotes">Special remarks (optional)</label><textarea id="sigOpenItemNotes" rows="2" maxlength="240"></textarea></div>
+   </div>
+   <p style="color:#64748b;font-size:12px">This item belongs to this order only. Normal tax and service charge rules apply. No recipe or stock deduction is created automatically.</p>
+   <p id="sigOpenItemError" role="alert" style="color:#b91c1c;font-size:13px"></p>
+   <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-secondary" type="button" onclick="signaturePOSOpenItemClose()">Cancel</button><button class="btn btn-primary" type="submit">Add to Order</button></div>
+  </form>
+ </div>
+</div>
 <!-- PAYMENTS -->
 <section class="page" id="payments">
 <div class="section">
@@ -1661,40 +1686,66 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div class="report-line"><strong>Total Revenue</strong><strong id="dailyRevenue">LKR 0.00</strong></div>
 </div>
 <div class="report-section" id="fnbOutletPerformanceSection">
-<h3>Restaurant / Outlet Performance</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>Restaurant / Outlet Performance</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbOutletPerformanceSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Outlet-wise restaurant sales, food cost and gross profit for the selected business date.</div>
 <div class="table-wrap"><table><thead><tr><th>Restaurant / Outlet</th><th style="text-align:right">Orders</th><th style="text-align:right">Sales</th><th style="text-align:right">Food Cost</th><th style="text-align:right">Food Cost %</th><th style="text-align:right">Gross Profit</th></tr></thead><tbody id="reportOutletPerformance"><tr><td class="empty" colspan="6">No restaurant sales for selected date.</td></tr></tbody></table></div>
 </div>
 <div class="report-section" id="fnbMenuItemSalesSection">
-<h3>Menu Item Sales Analysis</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>Menu Item Sales Analysis</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbMenuItemSalesSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Menu item quantities, sales, food cost and gross profit for the selected business date.</div>
 <div class="toolbar" style="margin-bottom:10px">
 <div class="form-group" style="min-width:220px;margin:0"><label>Restaurant / Outlet</label><select id="reportMenuItemOutletFilter"><option value="ALL">All Outlets</option></select></div>
 </div>
 <div class="table-wrap"><table><thead><tr><th>Menu Item</th><th>Outlet</th><th>Qty</th><th style="text-align:right">Sales</th><th style="text-align:right">Food Cost</th><th style="text-align:right">Food Cost %</th><th style="text-align:right">Gross Profit</th></tr></thead><tbody id="reportMenuItemSales"><tr><td class="empty" colspan="7">No menu item sales for selected date.</td></tr></tbody></table></div>
 </div>
+<div class="report-section" id="sigItemReportSection" style="display:none">
+<div id="sigItemPeriod" style="display:none">
+<h3>Item-wise Sales &amp; Consumption — Date Range</h3>
+<div style="font-size:12px;color:#6b7280;margin-bottom:10px">Recorded quantities from settled POS invoices (business date). Physical stock usage, wastage and open orders are not included. Monetary refunds do not imply returned quantities.</div>
+<div class="toolbar no-print" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
+<button type="button" class="btn btn-secondary btn-small" onclick="signatureItemPeriodReport.preset('today')">Today</button>
+<button type="button" class="btn btn-secondary btn-small" onclick="signatureItemPeriodReport.preset('week')">This Week</button>
+<button type="button" class="btn btn-secondary btn-small" onclick="signatureItemPeriodReport.preset('month')">This Month</button>
+<button type="button" class="btn btn-secondary btn-small" onclick="signatureItemPeriodReport.preset('last')">Last Month</button>
+</div>
+<div class="toolbar no-print" style="flex-wrap:wrap;gap:10px;margin-bottom:10px">
+<div class="form-group" style="margin:0;min-width:145px"><label for="sigItemFrom">From</label><input type="date" id="sigItemFrom"></div>
+<div class="form-group" style="margin:0;min-width:145px"><label for="sigItemTo">To</label><input type="date" id="sigItemTo"></div>
+<div class="form-group" style="margin:0;min-width:165px"><label for="sigItemOutlet">Restaurant / Outlet</label><select id="sigItemOutlet"><option value="ALL">All outlets</option></select></div>
+<div class="form-group" style="margin:0;min-width:160px"><label for="sigItemCategory">Category</label><select id="sigItemCategory"><option value="ALL">All categories</option></select></div>
+<div class="form-group" style="margin:0;min-width:150px"><label for="sigItemSearch">Item name</label><input id="sigItemSearch" type="search" placeholder="e.g. Lion Lager"></div>
+</div>
+<div class="toolbar no-print" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+<button type="button" class="btn btn-primary" onclick="signatureItemPeriodReport.render()">Generate Report</button>
+<button type="button" class="btn btn-secondary" id="sigItemPrint" disabled onclick="signatureItemPeriodReport.print()">Print / PDF</button>
+<button type="button" class="btn btn-success" id="sigItemExport" disabled onclick="signatureItemPeriodReport.exportCsv()">Export CSV (Excel)</button>
+</div>
+<div id="sigItemSummary" style="font-size:12px;color:#475569;margin-bottom:8px" aria-live="polite"></div>
+<div class="table-wrap"><table><thead><tr><th>Menu Item</th><th>Category</th><th>Outlet</th><th style="text-align:right">Sold Qty</th><th style="text-align:right">FOC Qty</th><th style="text-align:right">Included Meal Qty</th><th style="text-align:right">Total POS Qty</th></tr></thead><tbody id="sigItemBody"><tr><td colspan="7" class="empty">Choose a date range and select Generate Report.</td></tr></tbody><tfoot id="sigItemFoot"></tfoot></table></div>
+<div style="font-size:12px;color:#6b7280;margin-top:8px">Uses loaded POS records only. Check invoice coverage before relying on a period report for audit or inventory reconciliation. Voided invoices are excluded.</div>
+</div></div>
 <div class="report-section" id="fnbMenuEngineeringSection">
-<h3>F&amp;B Menu Engineering</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>F&amp;B Menu Engineering</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbMenuEngineeringSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Menu-item performance using quantity sold and contribution margin for the selected business date. Classification uses the median quantity and median contribution margin of the selected items.</div>
 <div class="table-wrap"><table><thead><tr><th>Menu Item</th><th>Outlet</th><th>Qty Sold</th><th style="text-align:right">Sales</th><th style="text-align:right">Food Cost</th><th style="text-align:right">Contribution</th><th style="text-align:right">Contribution %</th><th>Classification</th></tr></thead><tbody id="reportFNBMenuEngineering"><tr><td class="empty" colspan="8">No menu item sales for selected date.</td></tr></tbody></table></div>
 </div>
 <div class="report-section" id="fnbPaymentCustomerSection">
-<h3>F&amp;B Payment &amp; Customer Analysis</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>F&amp;B Payment &amp; Customer Analysis</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbPaymentCustomerSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Restaurant sales split by outlet, payment method and customer type for the selected business date.</div>
 <div class="table-wrap"><table><thead><tr><th>Outlet</th><th>Customer Type</th><th>Payment Method</th><th style="text-align:right">Orders</th><th style="text-align:right">Sales</th></tr></thead><tbody id="reportFNBPaymentCustomer"><tr><td class="empty" colspan="5">No F&amp;B sales for selected date.</td></tr></tbody></table></div>
 </div>
 <div class="report-section" id="fnbDailySalesSection">
-<h3>F&amp;B Daily Sales Summary</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>F&amp;B Daily Sales Summary</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbDailySalesSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Daily restaurant closing summary by outlet, including sales, discounts, food cost, gross profit, payment methods, customer mix and average check.</div>
 <div class="table-wrap"><table><thead><tr><th>Restaurant / Outlet</th><th style="text-align:right">Orders</th><th style="text-align:right">Gross Sales</th><th style="text-align:right">Discounts</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Food Cost</th><th style="text-align:right">Gross Profit</th><th style="text-align:right">Cash</th><th style="text-align:right">Card</th><th style="text-align:right">Room Charge</th><th style="text-align:right">Other</th><th style="text-align:right">Avg Check</th></tr></thead><tbody id="reportFNBDailySales"><tr><td class="empty" colspan="12">No F&amp;B sales for selected date.</td></tr></tbody></table></div>
 </div>
 <div class="report-section" id="fnbDailyClosingSection">
-<h3>F&amp;B Daily Closing &amp; Reconciliation</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>F&amp;B Daily Closing &amp; Reconciliation</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbDailyClosingSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Close each restaurant / outlet for the selected business date. Cash variance is calculated from outlet cash sales against the actual cash counted.</div>
 <div class="table-wrap"><table><thead><tr><th>Restaurant / Outlet</th><th style="text-align:right">Orders</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Cash Sales</th><th style="text-align:right">Card</th><th style="text-align:right">Room Charge</th><th style="text-align:right">Expected Cash</th><th style="text-align:right">Actual Cash</th><th style="text-align:right">Variance</th><th>Status</th><th>Action</th></tr></thead><tbody id="reportFNBDailyClosing"><tr><td class="empty" colspan="11">No F&amp;B outlets configured.</td></tr></tbody></table></div>
 </div>
 <div class="report-section" id="fnbCashierShiftSection">
-<h3>F&amp;B Cashier Shift &amp; Accountability</h3>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3>F&amp;B Cashier Shift &amp; Accountability</h3><button type="button" class="btn btn-secondary btn-small no-print" onclick="signaturePrintFNBReport('fnbCashierShiftSection')">Print / PDF</button></div>
 <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Open an outlet-specific cashier shift, track that cashier's F&amp;B sales and collections, then close the shift with a physical cash count and variance.</div>
 <div class="toolbar" style="margin-bottom:10px;display:flex;gap:8px;align-items:end;flex-wrap:wrap">
 <div class="form-group" style="min-width:220px"><label>Outlet</label><select id="fnbCashierOutletSelect"></select></div>
@@ -2233,7 +2284,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div>
 <h3>Property Management</h3>
 <div style="font-size:12px;color:#6b7280;margin-top:4px">
-                    Commercial Hotel Edition · Version 2.1.475-FIX49
+                    Commercial Hotel Edition · Version <span data-pms-version>2.1.494-FIX99</span>
                 </div>
 </div>
 <div class="toolbar">
@@ -2296,7 +2347,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 </div>
 </div>
 <div style="margin-top:12px;padding:12px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;font-size:12px;color:#4b5563">
-<strong>Signature PMS Hotel Edition v2.1.475-FIX49</strong><br/>
+<strong>Signature PMS Hotel Edition v<span data-pms-version>2.1.494-FIX99</span></strong><br/>
         Licensed for operational use by the configured property. Keep your license key and regular backups secure.
         Support and future software updates are provided according to your commercial agreement with Signature Hospitality.
     </div>
@@ -2451,7 +2502,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 </div>
 </section></div>
 <footer>
-    Signature PMS &amp; POS — Hotel Edition · Version 2.1.475-FIX49 · © Signature Hospitality
+    Signature PMS &amp; POS — Hotel Edition · Version <span data-pms-version>2.1.494-FIX99</span> · © Signature Hospitality
 </footer>
 </main>
 <!-- =========================================================
@@ -3239,12 +3290,23 @@ function normalizePOSMenu(items, outletId, outletName){
     }));
 }
 
+// FIX98: explicit new outlet types only. Never infer a service outlet from its name.
+function signatureServiceOutletType(t){return ['Laundry','Transport','Other Services'].includes(String(t||''))?String(t):'';}
+function signatureIsServiceSale(s){return !!(s&&s.serviceOutlet98===true&&signatureServiceOutletType(s.outletType));}
+// FIX99: the F&B void predicate is local to renderReports. Service checkout
+// and dashboard must use their own top-level, identical status interpretation.
+function signatureServiceSaleIsVoided(s){
+  if(!s)return false;
+  const status=String(s.status||s.saleStatus||s.orderStatus||'').trim().toLowerCase();
+  return ['void','voided','cancelled','canceled'].includes(status)||s.voided===true||s.isVoided===true||s.cancelled===true||s.isCancelled===true;
+}
+function signatureServiceRevenueAccount(s){return ({Laundry:'Laundry Revenue',Transport:'Transfer / Transportation Revenue','Other Services':'Other Operating Revenue'})[signatureServiceOutletType(s?.outletType)]||'Other Operating Revenue';}
 function normalizePOSOutlets(outlets, legacyMenu){
  const source=Array.isArray(outlets)?outlets:[];
  let out=source.map((o,i)=>({
    id:String(o.id||("outlet_"+Date.now()+"_"+i)),
    name:String(o.name||("Restaurant "+(i+1))),
-   outletType:(String(o.outletType||"Restaurant").toLowerCase()==='bar'?"Bar":"Restaurant"),
+   outletType:signatureServiceOutletType(o.outletType)||(String(o.outletType||"Restaurant").toLowerCase()==='bar'?"Bar":"Restaurant"),
    active:o.active!==false,
    posMenu:normalizePOSMenu(o.posMenu, o.id, o.name)
  }));
@@ -3253,7 +3315,7 @@ function normalizePOSOutlets(outlets, legacyMenu){
    out=[{id:"outlet_main",name:"Main Restaurant",outletType:"Restaurant",active:true,posMenu:normalizePOSMenu(legacy.length?legacy:DEFAULT_POS_MENU,"outlet_main","Main Restaurant")}];
  }
  out.forEach(o=>{
-   if(!o.posMenu.length) o.posMenu=normalizePOSMenu(DEFAULT_POS_MENU,o.id,o.name);
+   if(!o.posMenu.length&&!signatureServiceOutletType(o.outletType)) o.posMenu=normalizePOSMenu(DEFAULT_POS_MENU,o.id,o.name);
    else o.posMenu=normalizePOSMenu(o.posMenu,o.id,o.name);
  });
  return out;
@@ -3382,7 +3444,8 @@ const MASTER_PROPERTY_NEUTRAL=true;
 
 const APP_NAME="Signature PMS";
 const APP_EDITION="Hotel Edition";
-const APP_VERSION="2.1.485-FIX90";
+const APP_VERSION="2.1.494-FIX99";
+document.querySelectorAll('[data-pms-version]').forEach(el=>{el.textContent=APP_VERSION;});
 
 let properties=[];
 let currentPropertyId=null;
@@ -3446,7 +3509,7 @@ const ACTION_PERMISSION_GROUPS={
   ["housekeeping.room_status","Update room cleaning status"],["housekeeping.oos","Set rooms OOO/OOS"],["housekeeping.roster","Assign daily cleaning rosters"],["housekeeping.minibar","Log minibar consumption / post to folio"],["housekeeping.lost_found","Manage Lost & Found"],["maintenance.manage","Create/assign/resolve maintenance tickets"]
  ],
  "POS / Outlet":[
-  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
+  ["pos.view_tables","View Restaurant Tables"],["pos.open_table","Open / Reopen Table"],["pos.add_items","Add Items / Take Orders"],["pos.open_item","Add Open Item (Custom Price)"],["pos.edit_quantity","Edit / Remove Order Quantity"],["pos.kot","Send KOT / BOT"],["pos.back_without_kotbot","Allow Back to Tables Without Sending KOT/BOT"],["pos.history","View KOT / BOT History"],["pos.reprint_kotbot","Reprint KOT / BOT"],["pos.request_bill","Request / Print Final Bill"],["pos.close_table","Close Table / Settle Bill"],["pos.cash","Take Cash Payment"],["pos.card","Take Card Payment"],["pos.room_charge","Post Room Charge"],["pos.room_post","Post outlet bills to room folios"],["pos.settlement","Cash/card/QR/city ledger settlements"],["pos.foc_approve","Approve FOC / BB-HB Complimentary Settlement"],["pos.discount","Apply POS Discounts"],["pos.void","Void Orders / Cancel Printed Items"],["pos.split_table","Split Tables"],["pos.transfer_table","Transfer Tables"],["pos.merge_table","Merge Tables"],["pos.refund","Refund Restaurant Payment"],["pos.shift_summary","Shift-end sales summaries"],["pos.shift_openclose","Open/close cashier shifts and floats"],["pos.menu","Create / Edit Menus, Pricing, Tax & Service Charges"]
  ],
  "Cashiering":[
   ["cashier.shift_openclose","Open / close cashier shift and cashier day"],["cashier.reconcile","Cash count / physical cash reconciliation / variance"],["cashier.petty_cash","Petty cash expenses / payouts"]
@@ -3478,7 +3541,36 @@ function getUserPermissions(user=currentUser){
         actions:[...new Set(Array.isArray(user?.permissions?.actions)?user.permissions.actions:[])]
     };
 }
+/* FIX84: scope just the new bypass right to explicit allowed rows. */
+function signatureFNBBackOverridePropertyIds(rows,action="back_without_kotbot"){
+    return [...new Set((Array.isArray(rows)?rows:[]).filter(r=>
+        r?.module==='pos' && r.action===action &&
+        r.allowed===true && r.property_id && String(r.property_id)!=='all'
+    ).map(r=>String(r.property_id)))];
+}
+function signatureFNBBackOverrideAllowed(user=currentUser){
+    if(!user || !currentPropertyId || user.active===false)return false;
+    if(String(user.role||'').trim().toLowerCase()==='admin')return true;
+    const p=String(currentPropertyId);
+    // Cloud permissions are authoritative for the property. Never infer a
+    // grant from a different property's action list or a stale legacy session.
+    if(user.cloudManaged)
+        return Array.isArray(user.posBackOverridePropertyIds) && user.posBackOverridePropertyIds.includes(p);
+    const assigned=Array.isArray(user.propertyId)?user.propertyId:[user.propertyId];
+    return assigned.map(String).includes(p) && Array.isArray(user.permissions?.actions) &&
+        user.permissions.actions.includes('pos.back_without_kotbot');
+}
+function signaturePOSOpenItemRightAllowed(user=currentUser){
+    if(!user||!currentPropertyId||user.active===false)return false;
+    if(String(user.role||'').trim().toLowerCase()==='admin')return true;
+    const p=String(currentPropertyId);
+    if(user.cloudManaged)return Array.isArray(user.posOpenItemPropertyIds)&&user.posOpenItemPropertyIds.includes(p);
+    const assigned=Array.isArray(user.propertyId)?user.propertyId:[user.propertyId];
+    return assigned.map(String).includes(p)&&Array.isArray(user.permissions?.actions)&&user.permissions.actions.includes('pos.open_item');
+}
 function hasActionPermission(permission,user=currentUser){
+    if(permission==='pos.open_item')return signaturePOSOpenItemRightAllowed(user);
+    if(permission==='pos.back_without_kotbot')return signatureFNBBackOverrideAllowed(user);
     if(!user)return false;
     if(String(user.role||'').trim().toLowerCase()==='admin')return true;
     const stored=user?.permissions?.actions;
@@ -4985,6 +5077,10 @@ function applyReportPermissions(){
    closing_report:"closingReportSection"
  };
  Object.entries(sections).forEach(([id,elId])=>{const el=document.getElementById(elId);if(el)el.style.display=canAccessReport(id)?"":"none";});
+ const periodItems=document.getElementById('sigItemReportSection');
+ if(periodItems)periodItems.style.display=canAccessReport('fnb_menu_item_sales')&&canAccessPage('reports')?'':'none';
+ if(window.signatureItemPeriodReport)window.signatureItemPeriodReport.init();
+
  document.querySelectorAll("#printReportType option").forEach(o=>{const ok=canAccessReport("printable_"+o.value);o.hidden=!ok;o.disabled=!ok;});
  document.querySelectorAll("#accounting button[onclick*='printAccountingReport']").forEach(b=>{const m=(b.getAttribute("onclick")||"").match(/printAccountingReport\(['\"]([^'\"]+)/);if(m)b.style.display=canAccessReport("accounting_"+m[1])?"":"none";});
 }
@@ -7612,6 +7708,7 @@ async function savePOSMenuItemModal(id){if(!fix47SettingsRequire("settings.menu"
             if(idx>=0){found=o.posMenu[idx];source=o;}
         });
         if(!found){alert('Menu item not found.');return;}
+        if(String(source.id)!==String(outlet.id)&&signatureServiceOutletType(source.outletType)!==signatureServiceOutletType(outlet.outletType)){alert("Create a new item instead of moving menu IDs between service and food/outlet types.");return;}
         if(String(source.id)!==String(outlet.id)){
             source.posMenu=source.posMenu.filter(x=>String(x.id)!==String(id));
             found.outletId=outlet.id;found.outletName=outlet.name;
@@ -7732,6 +7829,7 @@ function addPOSMenuItem(){
 }
 function editPOSMenuItem(id){if(!fix47SettingsRequire("settings.menu"))return;openPOSMenuItemModal(id);}
 function viewPOSMenuRecipe(id){
+ if(signatureServiceOutletType(getCurrentPOSOutlet()?.outletType)){alert("Service items do not use restaurant recipes.");return;}
     const item=POS_MENU.find(x=>String(x.id)===String(id));
     if(!item)return;
     const R=(typeof recipes==='function')?recipes():[];
@@ -7802,7 +7900,7 @@ function renderRestaurantOutletManager(){
  const outlets=ensureRestaurantOutletData();
  const canEdit=fix47SettingsAllowed("settings.outlets");
  if(!outlets.length){c.innerHTML='<div class="empty">No restaurant outlets configured.</div>';return;}
- c.innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${canEdit?'<button class="btn btn-primary btn-small" onclick="addBarOutlet()">+ Add Bar</button><button class="btn btn-secondary btn-small" onclick="addRestaurantOutlet()">+ Add Restaurant / Outlet</button>':''}</div><div class="table-wrap"><table><thead><tr><th>Outlet</th><th>Type</th><th>Status</th><th>Menu Items</th>${canEdit?"<th>Actions</th>":""}</tr></thead><tbody>${outlets.map(o=>`<tr><td><strong>${escapeHtml(o.name)}</strong>${String(o.id)===String(POS_OUTLET_ID)?' <span class="badge badge-blue">Selected</span>':''}</td><td><span class="badge ${String(o.outletType||"Restaurant")==='Bar'?'badge-yellow':'badge-blue'}">${escapeHtml(o.outletType||"Restaurant")}</span></td><td>${o.active!==false?"Active":"Inactive"}</td><td>${(o.posMenu||[]).length}</td>${canEdit?`<td><button class="btn btn-secondary btn-small" onclick="selectPOSOutlet('${o.id}')">Use</button> <button class="btn btn-secondary btn-small" onclick="editRestaurantOutlet('${o.id}')">Edit</button> <button class="btn btn-secondary btn-small" onclick="toggleRestaurantOutlet('${o.id}')">${o.active!==false?"Deactivate":"Activate"}</button> <button class="btn btn-danger btn-small" onclick="deleteRestaurantOutlet('${o.id}')">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
+ c.innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${canEdit?'<button class="btn btn-primary btn-small" onclick="addBarOutlet()">+ Add Bar</button><button class="btn btn-secondary btn-small" onclick="addRestaurantOutlet()">+ Add Restaurant / Outlet</button><button class="btn btn-secondary btn-small" onclick="signatureAddServiceOutlet98()">+ Add Service Outlet</button>':''}</div><div class="table-wrap"><table><thead><tr><th>Outlet</th><th>Type</th><th>Status</th><th>Menu Items</th>${canEdit?"<th>Actions</th>":""}</tr></thead><tbody>${outlets.map(o=>`<tr><td><strong>${escapeHtml(o.name)}</strong>${String(o.id)===String(POS_OUTLET_ID)?' <span class="badge badge-blue">Selected</span>':''}</td><td><span class="badge ${String(o.outletType||"Restaurant")==='Bar'?'badge-yellow':'badge-blue'}">${escapeHtml(o.outletType||"Restaurant")}</span></td><td>${o.active!==false?"Active":"Inactive"}</td><td>${(o.posMenu||[]).length}</td>${canEdit?`<td><button class="btn btn-secondary btn-small" onclick="selectPOSOutlet('${o.id}')">Use</button> <button class="btn btn-secondary btn-small" onclick="editRestaurantOutlet('${o.id}')">Edit</button> <button class="btn btn-secondary btn-small" onclick="toggleRestaurantOutlet('${o.id}')">${o.active!==false?"Deactivate":"Activate"}</button> <button class="btn btn-danger btn-small" onclick="deleteRestaurantOutlet('${o.id}')">Delete</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;
 }
 
 function editPOSMenuItem(id){if(!fix47SettingsRequire("settings.menu"))return;openPOSMenuItemModal(id);}
@@ -13077,7 +13175,7 @@ function viewPOSInvoice(saleId){if(!hasActionPermission('pos.request_bill')){ale
     if(!w){alert("Please allow pop-ups in your browser to print the invoice.");return;}
     const css="@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.36;width:72mm;max-width:72mm;margin:0 auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h1{font-size:21px;line-height:1.15;margin:0;font-weight:800}h2{font-size:17px;line-height:1.2;margin:4px 0 0}.c{text-align:center}.m{color:#333;font-size:13px}.meta{margin-top:10px}.meta div{display:flex;justify-content:space-between;gap:7px;font-size:13px;line-height:1.36;margin:4px 0}.meta div>*:first-child{flex:0 1 auto}.meta div>*:last-child{text-align:right;overflow-wrap:anywhere;min-width:0}table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;font-size:13px}th,td{padding:6px 2px;border-bottom:1px dashed #999;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-weight:800}th:first-child,td:first-child{width:43%}th:nth-child(2),td:nth-child(2){width:10%}th:nth-child(3),td:nth-child(3){width:23%}th:nth-child(4),td:nth-child(4){width:24%}th.r,td.r{text-align:right;font-variant-numeric:tabular-nums}.tot{display:flex;justify-content:space-between;gap:5px;font-size:19px;font-weight:900;margin-top:12px;border-top:2px solid #111;padding-top:8px;overflow-wrap:anywhere}.tot span:last-child{text-align:right;font-variant-numeric:tabular-nums}.ft{margin-top:16px;text-align:center;font-size:13px;color:#333}.np{font-size:13px;margin-top:16px;text-align:center}.np button{padding:9px 12px;font-size:15px}.receipt-print-help{font-size:12px;color:#333;margin:10px 0}@media screen{body{outline:1px dashed #ccc;margin:12px auto}}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.np{display:none!important}table tr,.meta div,.tot{break-inside:avoid;page-break-inside:avoid}}";
     const html="<html><head><title>Invoice "+escapeHtml(sale.invoiceNo)+"</title><style>"+css+"</style></head><body>"
-      +"<div class='c'><h1>"+escapeHtml(p.property||"Hotel")+"</h1>"+(p.location?"<div class='m'>"+escapeHtml(p.location)+"</div>":"")+(invoiceContact?"<div class='m'>Tel 1: "+escapeHtml(invoiceContact)+"</div>":"")+(invoicePhone2?"<div class='m'>Tel 2: "+escapeHtml(invoicePhone2)+"</div>":"")+(invoiceEmail?"<div class='m'>Email: "+escapeHtml(invoiceEmail)+"</div>":"")+"<h2>"+escapeHtml(sale.outletName||"Restaurant")+"</h2><div class='m'>RESTAURANT INVOICE</div></div>"
+      +"<div class='c'><h1>"+escapeHtml(p.property||"Hotel")+"</h1>"+(p.location?"<div class='m'>"+escapeHtml(p.location)+"</div>":"")+(invoiceContact?"<div class='m'>Tel 1: "+escapeHtml(invoiceContact)+"</div>":"")+(invoicePhone2?"<div class='m'>Tel 2: "+escapeHtml(invoicePhone2)+"</div>":"")+(invoiceEmail?"<div class='m'>Email: "+escapeHtml(invoiceEmail)+"</div>":"")+"<h2>"+escapeHtml(sale.outletName||"Restaurant")+"</h2><div class='m'>"+(signatureIsServiceSale(sale)?"SERVICE INVOICE":"RESTAURANT INVOICE")+"</div></div>"
       +"<div class='meta' style='margin-top:14px'>"
       +"<div><span>Invoice No</span><strong>"+escapeHtml(sale.invoiceNo)+"</strong></div>"
       +"<div><span>Date / Time</span><span>"+escapeHtml(sale.dateTime||sale.date||"")+"</span></div>"
@@ -13088,8 +13186,8 @@ function viewPOSInvoice(saleId){if(!hasActionPermission('pos.request_bill')){ale
       +(sale.taxBreakdown?"<div class='meta' style='margin-top:10px'>"+"<div><span>Subtotal</span><span>"+posSaleMoney(sale,Number(sale.taxBreakdown.subtotal||sale.subtotal||0))+"</span></div>"+(Number(sale.taxBreakdown.serviceCharge||0)>0?"<div><span>Service Charge ("+Number(sale.taxBreakdown.serviceChargeRate||0)+"%)</span><span>"+posSaleMoney(sale,Number(sale.taxBreakdown.serviceCharge||0))+"</span></div>":"")+(Number(sale.taxBreakdown.tax||0)>0?"<div><span>VAT ("+Number(sale.taxBreakdown.vatRate||0)+"%)</span><span>"+posSaleMoney(sale,Number(sale.taxBreakdown.tax||0))+"</span></div>":"")+"</div>":"")
       +"<div class='tot'><span>TOTAL</span><span>"+posSaleMoney(sale,Number(sale.total||0))+"</span></div>"
       +"<div class='m' style='margin-top:6px'>"+payLine+(method==="Room Charge"?" — Service Charge and VAT will be calculated on the final guest folio":"")+"</div>"
-      +"<div class='ft'>Thank you for dining with us.</div>"
-      +"<div class='np c'><button onclick='window.print()'>Browser Print / Save PDF</button><div class='receipt-print-help'>For a full-width 80mm receipt, choose your 80mm printer paper size, Scale 100%, Margins None and disable Headers and footers in the browser print dialog. For silent BOT printing use the separate Print Invoice (BOT) action.</div></div><!-- v2.1.475 TA access rights: settings.travel_agents and accounting.travel_agents -->\n</body></html>";
+      +"<div class='ft'>"+(signatureIsServiceSale(sale)?"Thank you for using our services.":"Thank you for dining with us.")+"</div>"
+      +"<div class='np c'><button onclick='window.print()'>Browser Print / Save PDF</button><div class='receipt-print-help'>For a full-width 80mm receipt, choose your 80mm printer paper size, Scale 100%, Margins None and disable Headers and footers in the browser print dialog. "+(signatureIsServiceSale(sale)?"Service invoices use browser print only.":"For silent BOT printing use the separate Print Invoice (BOT) action.")+"</div></div><!-- v2.1.475 TA access rights: settings.travel_agents and accounting.travel_agents -->\n</body></html>";
     w.document.open();w.document.write(html);w.document.close();
 }
 
@@ -13317,7 +13415,24 @@ function renderPOSInvoices(){
     const list=(sales||[]).filter(x=>String(x.propertyId||currentPropertyId)===String(currentPropertyId)).filter(x=>{
         const d=posInvoiceDateValue(x);if(fromDate&&(!d||d<fromDate))return false;if(toDate&&(!d||d>toDate))return false;
         if(q){const hay=[x.invoiceNo,x.customerName,x.outletName,x.paymentMethod,x.tableNo].join(" ").toLowerCase();if(!hay.includes(q))return false;}return true;
-    }).slice().reverse();
+    }).slice().sort((a,b)=>{
+        // FIX93: presentation only — never mutate the underlying sales array.
+        // Standard RINV numbers sort by year then numeric sequence, newest first.
+        // Legacy / unnumbered records remain visible after numbered invoices.
+        const parse=x=>{
+            const m=String(x?.invoiceNo||'').trim().match(/^RINV-(\d{4})-(\d+)$/i);
+            if(!m)return null;
+            const n=Number(m[2]);
+            return Number.isSafeInteger(n)?{year:Number(m[1]),n}:null;
+        };
+        const aa=parse(a),bb=parse(b);
+        if(aa&&bb){
+            const order=bb.year-aa.year||bb.n-aa.n;
+            if(order)return order;
+        }else if(aa||bb)return aa?-1:1;
+        const dateOrder=String(posInvoiceDateValue(b)||'').localeCompare(String(posInvoiceDateValue(a)||''));
+        return dateOrder||String(b?.dateTime||'').localeCompare(String(a?.dateTime||''))||String(b?.id||'').localeCompare(String(a?.id||''));
+    });
     tb.innerHTML=list.length?list.map(x=>{
         const cust=x.customerName||(x.customerType==="In-House"?"In-House Guest":"Walk-In");
         const voided=!!(x.voided||x.isVoided||String(x.status||'').toLowerCase()==='voided');
@@ -13339,6 +13454,7 @@ function signatureTableLKRAccountingSnapshot(sale){
   return {subtotal:subtotal-discount,grossSubtotal:subtotal,discount,serviceCharge,vat,total,taxApplied:b.taxApplied===true};
 }
 function signatureTableLKRRevenueAccount(sale){
+  if(signatureIsServiceSale(sale))return signatureServiceRevenueAccount(sale);
   const outlets=getPOSOutlets();
   const outlet=outlets.find(o=>String(o.id)===String(sale.outletId||''));
   const items=Array.isArray(sale.items)?sale.items:[];
@@ -13742,6 +13858,7 @@ function signaturePOSMergeTable(){
  signaturePOSSaveMovedTables([target,source]);try{logAudit('POS_TABLE_MERGE',target.id,'Merged '+originalName+' into '+target.name+' (printed receipt history preserved)',currentPropertyId);}catch(e){}
 }
 function refreshFNBTableService(){
+ signaturePOSOpenItemVisibility(fnbTableById(activeFNBTableId));
  const g=document.getElementById("fnbTableGrid"),p=document.getElementById("fnbActiveTablePanel");if(!g||!p)return;
  if(!fnbTables.length){fnbTables=defaultFNBTableList();saveFNBTableData();}
  g.innerHTML=!hasActionPermission('pos.view_tables')?'<div class="empty">Restaurant Tables permission is required.</div>':fnbTables.map(t=>{const open=t.status==="Open",pax=Math.max(1,Number(t.pax||2));return `<button type="button" class="pos-table-card ${open?'is-open':''} ${String(t.id)===String(activeFNBTableId)?'is-selected':''}" onclick="selectFNBTable('${escapeHtml(t.id)}')"><strong>${escapeHtml(t.name||('Table '+t.tableNo))}</strong><span>${open?'OPEN':'AVAILABLE'}</span><small>${pax} Pax${open?' · '+signatureFNBBillMoney(signatureFNBTableBill(t).total):''}</small></button>`}).join("");
@@ -13761,6 +13878,93 @@ function refreshFNBTableService(){
  <button class="btn pos-settle-btn" id="fnbPayCloseTable" type="button" onclick="settleFNBTable()" ${!canSettle||!t.items.length||signatureFNBSettlementFlights.has(String(currentPropertyId)+":"+String(t.id))?"disabled":""}>Pay &amp; Close Table</button>${!canSettle?'<p class="pos-billing-note">Close Table / Settle Bill permission is required for this action.</p>':""}<div class="pos-ticket-note">${['digital','invoice_only'].includes(signaturePrintRouteConfig().profile)?'Digital KOT/BOT: No printer needed to close. Use View Bill / PDF to share with guest; share kitchen/bar order screenshot manually. Unsaved quantities are recorded as NOT PRINTED at settlement.':'KOT / BOT sends only new quantities. Previously accepted tickets reuse their saved job ID on retry.'}</div><div id="fnbDirectPrintStatus" role="status" style="font-size:12px;padding:8px 0">${signaturePrintTableStatus(t)}</div><details class="pos-ticket-history"><summary>KOT / BOT History</summary>${hasActionPermission("pos.history")?fnbTicketHistoryHtml(t):'<div class="empty">KOT / BOT History access has not been assigned to this user.</div>'}</details>`;
  const hint=document.getElementById('posSelectionHint');if(hint)hint.textContent='Ordering on '+(t.name||('Table '+t.tableNo));
 }
+/* FIX87: an ad-hoc, priced order line. Never creates or edits a menu item. */
+let signaturePOSOpenItemContext=null;
+function signaturePOSIsOpenItem(item){
+ return !!item&&(item.openItem===true||String(item.id||'').startsWith('open_item_'));
+}
+function signaturePOSOpenItemAllowed(){
+ return !!currentUser&&currentUser.active!==false&&!!currentPropertyId&&canAccessPage('pos')&&
+   hasActionPermission('pos.add_items')&&hasActionPermission('pos.open_item');
+}
+function signaturePOSOpenItemInFlight(propertyId,tableId){
+ const key=propertyId+':'+tableId;
+ return signatureFNBSettlementFlights.has(key)||signaturePrintFlights.has(key)||signatureFNBMoveFlights.has(key);
+}
+function signaturePOSOpenItemScope(){
+ if(!signaturePOSOpenItemAllowed())throw Error('Access denied. Add Items and Add Open Item rights are required for this property.');
+ const propertyId=String(currentPropertyId),tableId=String(activeFNBTableId||'');
+ const table=tableId?fnbTableById(tableId):null;
+ if(!table||table.status!=='Open'||String(table.propertyId||propertyId)!==propertyId||!Array.isArray(table.items))throw Error('Open a table first.');
+ const outlet=getCurrentPOSOutlet();
+ if(!outlet||outlet.active===false)throw Error('Select an active restaurant / outlet.');
+ if(signaturePOSOpenItemInFlight(propertyId,tableId))throw Error('A print, move or payment is in progress. Wait for it to finish.');
+ return {propertyId,tableId,table,outlet,outletId:String(outlet.id),session:String(table.printSessionId||''),user:currentUser};
+}
+function signaturePOSOpenItemValues(name,price,qty,station,notes,rate){
+ name=String(name??'').trim();
+ if(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name))throw Error('Enter an item name (1–100 characters; no control characters).');
+ const raw=String(price??'').trim();
+ if(!/^\d+(?:\.\d{1,2})?$/.test(raw)||Number(raw)<=0||Number(raw)>10000000)throw Error('Enter a positive LKR unit price, up to two decimal places (max 10,000,000).');
+ const quantity=String(qty??'').trim();
+ if(!/^\d+$/.test(quantity)||Number(quantity)<1||Number(quantity)>999)throw Error('Enter a whole quantity from 1 to 999.');
+ if(!['KOT','BOT'].includes(station))throw Error('Select Kitchen (KOT) or Bar (BOT).');
+ const r=Number(rate);
+ if(!Number.isFinite(r)||r<=0||!Number.isFinite(Number(raw)/r)||Number(raw)/r<=0)throw Error('Invalid property posting rate.');
+ return {name,unitPriceLKR:Number(raw),price:Number(raw)/r,qty:Number(quantity),station,notes:signaturePOSRemarkValue(notes)};
+}
+function signaturePOSOpenItemClose(){
+ signaturePOSOpenItemContext=null;
+ document.getElementById('signaturePOSOpenItemModal')?.classList.remove('show');
+}
+function signaturePOSOpenItemShow(){
+ try{
+  const scope=signaturePOSOpenItemScope();
+  signaturePOSOpenItemContext=scope;
+  const d=id=>document.getElementById('sigOpenItem'+id);
+  d('Context').textContent=(scope.table.name||'Table '+scope.table.tableNo)+' · '+scope.outlet.name;
+  d('Name').value='';d('Price').value='';d('Qty').value='1';d('Station').value='';d('Notes').value='';d('Error').textContent='';
+  document.getElementById('signaturePOSOpenItemModal').classList.add('show');
+  d('Name').focus();
+ }catch(e){signaturePOSOpenItemClose();alert(e.message||String(e));}
+}
+function signaturePOSOpenItemSubmit(){
+ const d=id=>document.getElementById('sigOpenItem'+id);
+ const error=d('Error');error.textContent='';
+ let scope,values;
+ try{
+  scope=signaturePOSOpenItemScope();
+  const old=signaturePOSOpenItemContext;
+  if(!old||scope.propertyId!==old.propertyId||scope.tableId!==old.tableId||scope.outletId!==old.outletId||scope.session!==old.session||scope.table!==old.table||scope.user!==old.user)throw Error('The property, table, outlet or session changed. Cancel and reopen Open Item.');
+  values=signaturePOSOpenItemValues(d('Name').value,d('Price').value,d('Qty').value,d('Station').value,d('Notes').value,posRate());
+  const line={
+   id:'open_item_'+signaturePrintNewId(),openItem:true,name:values.name,
+   category:values.station==='BOT'?'Open Beverage':'Open Food',
+   printDestination:values.station,price:values.price,qty:values.qty,sentQty:0,
+   rateType:document.getElementById('posRateType')?.value||'Local',
+   outletId:scope.outlet.id,outletName:scope.outlet.name,
+   notes:values.notes,specialInstructions:values.notes,
+   openItemAddedBy:String(currentUser?.username||currentUser?.email||''),
+   openItemAddedAt:new Date().toISOString()
+  };
+  // Refuse to discard a draft left unsaved by an earlier storage failure.
+  if(!signatureFNBBackSameOrder(scope.table.items,posOrder))throw Error('The current order and saved table do not match. Refresh/review before adding.');
+  const oldItems=scope.table.items,oldOrder=posOrder;
+  scope.table.items=oldItems.concat(line);posOrder=scope.table.items.map(x=>({...x}));
+  try{saveFNBTableData();}
+  catch(e){scope.table.items=oldItems;posOrder=oldOrder;throw Error('Order not saved. '+(e.message||e));}
+  // The local write succeeded. Cloud publication follows the existing table workflow.
+  signaturePOSOpenItemClose();
+  try{logAudit('POS_OPEN_ITEM',line.id,'Table '+scope.table.tableNo+' / '+line.name+' / LKR '+values.unitPriceLKR.toFixed(2)+' × '+values.qty+' / '+values.station,scope.propertyId);}catch(e){console.warn('Open item audit:',e);}
+  try{renderPOSOrder();refreshFNBTableService();}catch(e){console.warn('Open item saved; refresh display:',e);alert('Open item saved on this device. Refresh the order display before adding it again.');}
+  return true;
+ }catch(e){error.textContent=e.message||String(e);return false;}
+}
+function signaturePOSOpenItemVisibility(table){
+ const button=document.getElementById('sigOpenItemButton');
+ if(button)button.style.display=table?.status==='Open'&&signaturePOSOpenItemAllowed()?'':'none';
+}
+
 /* FIX46: Item-level special instructions are stored on the order line, sent
    to the existing ESC/POS local service and copied into digital ticket history.
    The cashier may not silently rewrite a ticket already sent to Kitchen/Bar. */
@@ -13796,6 +14000,7 @@ function signaturePOSModifyPrice(id){
  }
  const t=fnbTableById(activeFNBTableId),i=(t?.items||[]).find(x=>String(x.id)===String(id));
  if(!t||!i||t.status!=='Open'){alert('Select an open table item first.');return false;}
+ if(signaturePOSIsOpenItem(i)&&!hasActionPermission('pos.open_item')){alert('Add Open Item permission is required to modify an open item price.');return false;}
  if(Number(i.sentQty||0)>0){alert('This item was already sent to KOT/BOT. Its price cannot be changed. Add a separate unsent item instead.');return false;}
  if(signatureHasPendingTablePrint(id)||signatureHasPendingTablePrint(null)){
    alert('A print job is pending for this table. Resolve its KOT/BOT status before modifying prices.');return false;
@@ -13833,7 +14038,7 @@ function signaturePOSModifyPrice(id){
  // A modified item must not merge with subsequent taps of the normal menu item.
  if(i.priceOverride && String(i.id)===String(i.menuItemId||i.id)){
    i.menuItemId=i.menuItemId||i.id;
-   i.id=signaturePrintNewId();
+   i.id=(signaturePOSIsOpenItem(i)?'open_item_':'')+signaturePrintNewId();
  }
  posOrder=t.items.map(x=>({...x}));
  saveFNBTableData();renderPOSOrder();refreshFNBTableService();
@@ -13844,11 +14049,12 @@ function signaturePOSAddRemarkVariant(id){
  if(!hasActionPermission('pos.add_items')||!hasActionPermission('pos.edit_quantity')){alert('Access denied. Add Items and Edit Order permissions are required.');return;}
  const t=fnbTableById(activeFNBTableId),source=(t?.items||[]).find(x=>String(x.id)===String(id));
  if(!t||!source){alert('Select an order item first.');return;}
+ if(signaturePOSIsOpenItem(source)&&!hasActionPermission('pos.open_item')){alert('Add Open Item permission is required to create a separate open item.');return;}
  if(signatureHasPendingTablePrint(id)){alert('Resolve pending KOT/BOT delivery before creating a separate item.');return;}
  const answer=prompt('Special Remarks for a SEPARATE '+source.name+' (quantity 1):\nExamples: Extra Spicy / Normal / No Onion','');
  if(answer===null)return;
  let notes;try{notes=signaturePOSRemarkValue(answer);}catch(e){alert(e.message);return;}
- const item={...source,id:signaturePrintNewId(),menuItemId:source.menuItemId||source.id,qty:1,sentQty:0,notes,specialInstructions:notes};
+ const item={...source,id:(signaturePOSIsOpenItem(source)?'open_item_':'')+signaturePrintNewId(),menuItemId:source.menuItemId||source.id,qty:1,sentQty:0,notes,specialInstructions:notes};
  delete item.printLineId;
  t.items.push(item);t.status='Open';posOrder=t.items.map(x=>({...x}));saveFNBTableData();renderPOSOrder();refreshFNBTableService();
 }
@@ -13907,9 +14113,13 @@ function signatureFNBGuestConfirm(){
   selectFNBTable(id,{customerType:type,guestId,guestName});
 }
 function selectFNBTable(id, initialGuest=null){
+ if(signatureServiceOutletType(getCurrentPOSOutlet()?.outletType)){alert("Choose a restaurant/bar outlet for table orders.");return false;}
  if(!currentUser){showLoginScreen();return;}
  if(!canAccessPage("pos")){alert("Access denied. Restaurant POS has not been assigned to your user account.");return;}
  if(!hasActionPermission("pos.view_tables")){alert("Access denied. View Restaurant Tables has not been assigned to your user account.");return;}
+ if(activeFNBTableId && String(activeFNBTableId)!==String(id)){
+   const blocked=signatureFNBBackBlockReason();if(blocked){alert(blocked);return;}
+ }
  /* Open the clicked table immediately from the current table map. Do NOT wait
     for a cloud round-trip here: a slow / stale cloud response could leave some
     table buttons looking clickable but without an active table. */
@@ -13942,7 +14152,38 @@ function selectFNBTable(id, initialGuest=null){
    }).catch(e=>console.warn("F&B background cloud refresh failed:",e));
  }
 }
-function closeFNBTableSelection(){activeFNBTableId="";window.__signatureActiveFNBTableNo="";posOrder=[];document.getElementById("pos")?.classList.remove("pos-order-active");document.getElementById("pos")?.classList.add("pos-table-first");renderPOSOrder();refreshFNBTableService();}
+/* FIX84: use the user right only for leaving a table with an unsent draft.
+   Do not send, cancel, acknowledge or change a ticket or settle the bill. */
+function signatureFNBBackSameOrder(a,b){
+ if(!Array.isArray(a)||!Array.isArray(b))return false;
+ const canonical=rows=>JSON.stringify(rows.map(i=>({...i,sentQty:Number(i.sentQty||0)})),(k,v)=>
+   v && typeof v==='object' && !Array.isArray(v)
+     ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])) : v);
+ return canonical(a)===canonical(b);
+}
+function signatureFNBBackBlockReason(){
+ if(!activeFNBTableId)return '';
+ const propertyId=String(currentPropertyId||''),tableId=String(activeFNBTableId),flightKey=propertyId+':'+tableId;
+ if(signatureFNBSettlementFlights.has(flightKey))return 'Table settlement is in progress. Please wait.';
+ if(signaturePrintFlights.has(flightKey))return 'KOT / BOT is being sent. Wait for the result before returning to Tables.';
+ const t=fnbTableById(tableId);
+ const items=Array.isArray(posOrder)?posOrder:(t?.items||[]);
+ const unsent=row=>Array.isArray(row)&&row.some(i=>Number(i.qty||0)>Number(i.sentQty||0));
+ if(!unsent(items)&&!unsent(t?.items))return '';
+ if(!hasActionPermission('pos.back_without_kotbot'))
+   return 'This table has unsent KOT / BOT items. Send the order before returning to Tables, or ask an administrator to grant Allow Back to Tables Without Sending KOT/BOT.';
+ // The exception may leave a SAVED open order only. If storage failed during
+ // a prior item edit, retain the screen and current draft instead of losing it.
+ try{
+   if(!propertyId||!t||t.status!=='Open'||!signatureFNBBackSameOrder(t.items,items))
+     return 'The current order has not been saved completely. Keep this table open and contact your administrator.';
+   const saved=readArray(STORAGE.fnbTables).find(x=>String(x?.propertyId||'')===propertyId&&String(x?.id)===tableId);
+   if(!saved||saved.status!=='Open'||!signatureFNBBackSameOrder(saved.items,items))
+     return 'The current order is not safely saved on this device. Keep this table open; do not clear browser data. Ask your administrator to recover the draft.';
+ }catch(e){return 'The saved order could not be verified. Keep this table open and contact your administrator.';}
+ return '';
+}
+function closeFNBTableSelection(){const blocked=signatureFNBBackBlockReason();if(blocked){alert(blocked);return false;}activeFNBTableId="";window.__signatureActiveFNBTableNo="";posOrder=[];document.getElementById("pos")?.classList.remove("pos-order-active");document.getElementById("pos")?.classList.add("pos-table-first");renderPOSOrder();refreshFNBTableService();}
 function syncFNBActiveTable(){const t=fnbTableById(activeFNBTableId);if(!t)return false;t.items=posOrder.map(i=>({...i,sentQty:Number(i.sentQty||0)}));t.status="Open";saveFNBTableData();return true;}
 function updateFNBTableGuestMode(){if(!hasActionPermission('pos.open_table'))return;const t=fnbTableById(activeFNBTableId);if(!t)return;t.customerType=document.getElementById("fnbTableCustomerType")?.value||"Walk-In";if(t.customerType!=="In-House"){t.guestId="";t.guestName="";if(t.paymentMethod==="Room Charge")t.paymentMethod="Cash";}saveFNBTableData();refreshFNBTableService();}
 function updateFNBTableGuest(){if(!hasActionPermission('pos.open_table'))return;const t=fnbTableById(activeFNBTableId);if(!t)return;const type=document.getElementById("fnbTableCustomerType")?.value||"Walk-In";t.customerType=type;if(type==="In-House"){t.guestId=document.getElementById("fnbTableGuest")?.value||"";t.guestName=reservations.find(r=>String(r.id)===String(t.guestId))?.guestName||"";}else t.guestName=String(document.getElementById("fnbTableWalkName")?.value||"").trim();saveFNBTableData();}
@@ -14135,6 +14376,7 @@ function signaturePrintCloseSession(propertyId, table) {
   signaturePrintWriteJobs(propertyId, jobs.filter(j => j.tableId !== String(table.id) || j.sessionId !== String(table.printSessionId || '')));
 }
 async function sendFNBTableTickets() {
+ if(signatureServiceOutletType(getCurrentPOSOutlet()?.outletType))return false;
   if (!hasActionPermission('pos.kot')) { alert('Access denied. Send KOT / BOT has not been assigned to your user account.'); return false; }
   const propertyId = String(currentPropertyId || ''), tableId = String(activeFNBTableId || '');
   const table = fnbTableById(tableId);
@@ -14377,6 +14619,7 @@ function signatureFNBFreeDetails(method,guest,table,propertyId){
   return {type:'Included Meal',mealPlan:plan,mealSlot:slot,mealPax:n,entitlementDate:date,approvedBy:currentUser?.username||'',reason:'Package meal entitlement'};
 }
 async function settleFNBTable(){
+ if(signatureServiceOutletType(getCurrentPOSOutlet()?.outletType)){alert("Choose the original restaurant/bar outlet before settling a table.");return;}
  const propertyId=String(currentPropertyId||''), tableId=String(activeFNBTableId||''), flightKey=propertyId+':'+tableId;
  if(signatureFNBSettlementFlights.has(flightKey))return;
  if(signatureHasPendingTablePrint() || signaturePrintFlights.has(flightKey)){alert('KOT/BOT delivery is pending. Use KOT / BOT to retry the saved ticket before settling this table.');return;}
@@ -14452,7 +14695,7 @@ async function settleFNBTable(){
    const invoiceNo=nextPOSInvoiceNo(),bizDate=cashierBusinessDate();
    const taxBreakdown={subtotal:bill.subtotal,discount:bill.discount,serviceCharge:bill.serviceCharge,serviceChargeRate:bill.serviceChargeRate,tax:bill.tax,vatRate:bill.vatRate,total:bill.total,taxApplied:bill.taxApplied,serviceChargeEnabled:bill.serviceChargeEnabled,vatEnabled:bill.vatEnabled,calculationCurrency:'LKR'};
    const sale={id:saleId,invoiceNo,businessDate:bizDate,cashier:currentUser?.username||'',reservationId:method==='Room Charge'?guest.id:null,guestReservationId:guest?.id||null,date:localDateString(),dateTime:localDateTime(),
-     items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name})),
+     items:order.items.map(i=>({id:i.id,name:i.name,category:i.category||'',price:Number(i.price)*bill.rate,qty:Number(i.qty),lineTotalLKR:Math.round(Number(i.price)*Number(i.qty)*bill.rate*100)/100,outletId:outlet.id,outletName:outlet.name,...(i.openItem===true||String(i.id||'').startsWith('open_item_')?{openItem:true,printDestination:i.printDestination,openItemAddedBy:i.openItemAddedBy||'',openItemAddedAt:i.openItemAddedAt||''}:{})})),
      subtotal:bill.subtotal,discount:bill.discount,taxBreakdown,total:bill.total,paymentMethod:method,...(method==='Split'?{splitPayment:{cashMinor:splitSelection.cashMinor,cardMinor:splitSelection.cardMinor,totalMinor:splitSelection.totalMinor,currency:'LKR',manualCardMachine:true}}:{}),customerType:order.customerType||'Walk-In',customerName:guest?.guestName||order.guestName||'',outletId:outlet.id,outletName:outlet.name,outletType:outlet.outletType||'Restaurant',propertyId,
      currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:bill.rate,billingVersion:'FIX42',billingModel:'table-lkr-v1',tableId,pax:Math.max(0,Number(order.pax||0)),tableNo:order.tableNo,tableName:order.name,tableSessionId:order.printSessionId||'',kotCount:Number(order.kotNo||0),botCount:Number(order.botNo||0),orderTicketHistory:JSON.parse(JSON.stringify(order.ticketHistory||[])),itemVoidHistory:JSON.parse(JSON.stringify(order.itemVoidHistory||[])),orderDeliveryMode:noKitchenPrinter?((order.ticketHistory||[]).some(h=>!!h.jobId)?'mixed':'digital'):'printer'};
    if(freeDetails){Object.assign(sale,{internalTransaction:true,internalTransactionType:method,internalValue:bill.subtotal,internalValueLKR:bill.subtotal,revenueAmount:0,mealPlan:freeDetails.mealPlan||null,mealSlot:freeDetails.mealSlot||null,mealPax:freeDetails.mealPax||null,entitlementDate:freeDetails.entitlementDate||null,internalReason:freeDetails.reason,internalReasonCategory:freeDetails.reasonCategory||null,approvalReference:freeDetails.approvalReference||null,approvedBy:freeDetails.approvedBy,approvalMode:method==='FOC'?'Assigned POS FOC Permission':null});}
@@ -14545,6 +14788,7 @@ function signatureGetTaxConfig(){
 }
 function signaturePOSAmounts(subtotal,applyTax){const c=signatureGetTaxConfig(),sub=Math.max(0,Number(subtotal)||0),sc=applyTax&&c.serviceChargeEnabled?Number((sub*c.serviceChargeRate/100).toFixed(2)):0,vat=applyTax&&c.vatEnabled?Number(((sub+sc)*c.vatRate/100).toFixed(2)):0;return {subtotal:Number(sub.toFixed(2)),serviceCharge:sc,serviceChargeRate:c.serviceChargeRate,tax:vat,vatRate:c.vatRate,total:Number((sub+sc+vat).toFixed(2)),taxApplied:!!applyTax};}
 function savePOSOrder(){
+ if(signatureServiceOutletType(getCurrentPOSOutlet()?.outletType)){alert("Use the Service Outlet checkout.");return;}
  if(!hasActionPermission('pos.add_items')){alert('Access denied. Add Items permission is required.');return;}
  if(!currentUser){showLoginScreen();return;}if(!canAccessPage("pos")){alert("Access denied. Restaurant POS has not been assigned to your user account.");return;}
  const customerType=document.getElementById("posCustomerType")?.value||"In-House",rateType=document.getElementById("posRateType")?.value||"Local",guestId=document.getElementById("posGuest")?.value||"",outlet=getCurrentPOSOutlet();
@@ -15215,7 +15459,8 @@ function renderDashboard(){
     const roomRevenueForDate=d=>activeStatuses.length?activeRoomRes.filter(r=>overlaps(r,d)).reduce((s,r)=>s+roomNightlyValue(r),0)+((villaRes.find(r=>overlaps(r,d)))?Math.max(0,Number(villaRes.find(r=>overlaps(r,d)).total||0)/Math.max(1,Number(villaRes.find(r=>overlaps(r,d)).nights||1))):0):0;
     // Recognized room revenue excludes future bookings and keeps meal-plan allocation out of Rooms Revenue.
     const actualRoomRevenueForDate=d=>recognizedRoomRes.filter(r=>overlaps(r,d)).reduce((s,r)=>s+roomNightlyValue(r),0)+((recognizedVillaRes.find(r=>overlaps(r,d)))?Math.max(0,Number(recognizedVillaRes.find(r=>overlaps(r,d)).total||0)/Math.max(1,Number(recognizedVillaRes.find(r=>overlaps(r,d)).nights||1))):0);
-    const restaurantForDate=d=>sales.filter(s=>String(s.date||"").slice(0,10)===d&&Number(s.total||0)>0).reduce((s,x)=>s+fnbSaleAmountLKR(x,Number(x.total||0)),0);
+    const serviceForDate=d=>sales.filter(s=>signatureIsServiceSale(s)&&String(s.propertyId)===String(currentPropertyId)&&String(s.businessDate||s.date).slice(0,10)===d&&!signatureServiceSaleIsVoided(s)).reduce((n,s)=>n+Number(s.total||0),0);
+    const restaurantForDate=d=>sales.filter(s=>!signatureIsServiceSale(s)&&String(s.date||"").slice(0,10)===d&&Number(s.total||0)>0).reduce((s,x)=>s+fnbSaleAmountLKR(x,Number(x.total||0)),0);
     const occupiedForDate=d=>bookedForDate(d);
     const arrivals=reservations.filter(r=>r.checkIn===today&&r.status!=="Cancelled"&&r.status!=="No-Show");
     const departures=reservations.filter(r=>r.checkOut===today&&["Checked-In","Checked-Out"].includes(r.status));
@@ -15226,7 +15471,7 @@ function renderDashboard(){
     const roomRevenueToday=actualRoomRevenueForDate(today),restaurantRevenue=restaurantForDate(today);
     const packageFnbRevenueForDate=d=>recognizedRoomRes.filter(r=>overlaps(r,d)).reduce((s,r)=>{const a=getReservationRevenueAllocation(r);const cur=String(r?.currency||settings?.guestCurrency||settings?.currency||"USD").toUpperCase();const base=String(settings?.baseCurrency||"LKR").toUpperCase();const rate=(cur===base||cur==="LKR")?1:Number(r?.postingRateAtBooking||settings?.postingRate||320)||320;return s+(Number(a.breakfast||0)+Number(a.lunch||0)+Number(a.dinner||0))*rate;},0);
     const packageExperienceRevenueForDate=d=>recognizedRoomRes.filter(r=>overlaps(r,d)).reduce((s,r)=>{const a=getReservationRevenueAllocation(r);const cur=String(r?.currency||settings?.guestCurrency||settings?.currency||"USD").toUpperCase();const base=String(settings?.baseCurrency||"LKR").toUpperCase();const rate=(cur===base||cur==="LKR")?1:Number(r?.postingRateAtBooking||settings?.postingRate||320)||320;return s+Number(a.experience||0)*rate;},0);
-    const totalRevenueToday=roomRevenueToday+restaurantRevenue+packageFnbRevenueForDate(today)+packageExperienceRevenueForDate(today);
+    const totalRevenueToday=roomRevenueToday+restaurantRevenue+packageFnbRevenueForDate(today)+packageExperienceRevenueForDate(today)+serviceForDate(today);
     const adr=occupied>0?roomRevenueToday/occupied:0,revpar=roomRevenueToday/roomCount;
     const apOutstanding=apTotals(today).total;
     const outstanding=reservations.filter(r=>["Reserved","Checked-In"].includes(r.status)).reduce((s,r)=>{const b=Number(getBalance(r.id)||0);const cur=String(r?.currency||settings?.guestCurrency||settings?.currency||"USD").toUpperCase();const base=String(settings?.baseCurrency||"LKR").toUpperCase();return s+(cur===base||cur==="LKR"?b:b*Number(r?.postingRateAtBooking||settings?.postingRate||320));},0);
@@ -15256,7 +15501,7 @@ function renderDashboard(){
       }));
       return Math.max(0,total);
     };
-    const periodTotalRevenue=periodRooms+periodPackageFnb+periodFnb;
+    const periodTotalRevenue=periodRooms+periodPackageFnb+periodFnb+days.reduce((n,d)=>n+serviceForDate(d),0);
     const periodOperatingExpenses=dashboardExpensesInPeriod();
     const periodGop=periodTotalRevenue-periodOperatingExpenses;
     set("dashOccupancy",periodOccPct+"%");set("gmOccSub",(kind==="today"?occupied:periodOccNights)+" / "+(kind==="today"?roomCount:periodAvailable)+(kind==="today"?" rooms":" room nights"));set("dashADR",accMoney(periodAdr));set("dashRevPAR",accMoney(periodRevpar));set("dashRevenue",accMoney(periodRooms));set("dashTotalRevenue",accMoney(periodTotalRevenue));set("gmGop",accMoney(periodGop));set("dashArrivals",arrivals.length);set("dashDepartures",departures.length);set("gmOccupied",occupied+" / "+roomCount);set("gmStayovers",stayovers.length);set("dashOOS",oos);set("dashAPOutstanding",accMoney(apOutstanding));set("dashOutstanding",accMoney(outstanding));set("dashRestaurant",accMoney(restaurantRevenue));set("dashOccupiedRooms",occupied+" / "+roomCount);set("dashAvailableRooms",available);set("dashReservedRooms",reserved);set("dashCancellations",reservations.filter(r=>r.status==="Cancelled"&&(r.checkIn===today||String(r.cancelledAt||"").startsWith(today))).length);
@@ -15307,10 +15552,11 @@ const month=selected.slice(0,7), start=month+"-01", end=month+"-"+String(new Dat
 const monthReservations=reservations.filter(r=>String(r.checkIn||"").slice(0,7)===month&&r.status!=="Cancelled"&&r.status!=="No-Show");
 const monthSales=sales.filter(x=>String(x.date||x.businessDate||"").slice(0,7)===month&&!(typeof fnbSaleIsVoided==="function"&&fnbSaleIsVoided(x)));
 const roomRevenue=monthReservations.filter(r=>["Checked-In","Checked-Out"].includes(String(r.status||""))).reduce((a,r)=>a+reservationAmountLKR(r,Number(r.total||0)),0);
-const posRevenue=monthSales.reduce((a,x)=>a+fnbSaleAmountLKR(x,Number(x.total||0)),0);
+const posRevenue=monthSales.filter(x=>!signatureIsServiceSale(x)).reduce((a,x)=>a+fnbSaleAmountLKR(x,Number(x.total||0)),0);
+const serviceRevenue=monthSales.filter(signatureIsServiceSale).reduce((a,x)=>a+Number(x.total||0),0);
 const monthPayments=payments.filter(p=>String(p.date||"").slice(0,7)===month).reduce((a,p)=>a+paymentAmountLKR(p,reservations.find(r=>String(r.id||"")===String(p.reservationId||""))),0);
 const roomNights=monthReservations.reduce((a,r)=>a+(r.bookingType==="villa"?getRoomCount():Math.max(0,Number(r.nights)||Math.round((new Date(r.checkOut)-new Date(r.checkIn))/86400000)||0)),0);
-const rows=[["Month",month],["Reservations arriving",monthReservations.length],["Room nights (based on booked stays)",roomNights],["Accommodation revenue (checked-in/out arrivals)",reportMoney(roomRevenue)],["Restaurant / POS revenue",reportMoney(posRevenue)],["Total tracked revenue",reportMoney(roomRevenue+posRevenue)],["Payments recorded in month",reportMoney(monthPayments)]];
+const rows=[["Month",month],["Reservations arriving",monthReservations.length],["Room nights (based on booked stays)",roomNights],["Accommodation revenue (checked-in/out arrivals)",reportMoney(roomRevenue)],["Restaurant / POS revenue",reportMoney(posRevenue)],...(serviceRevenue>0?[["Additional service revenue",reportMoney(serviceRevenue)]]:[]),["Total tracked revenue",reportMoney(roomRevenue+posRevenue+serviceRevenue)],["Payments recorded in month",reportMoney(monthPayments)]];
 title="Monthly Report";body=reportRowsTable(["Metric","Value"],rows);
 }
 else if(type==="onthebook"){
@@ -15370,7 +15616,7 @@ function printDailyOnePage(){
     }
     let rest="";
     if(can("revenue_summary")){
-        const daySales=sales.filter(x=>x.date===selected);
+        const daySales=sales.filter(x=>!signatureIsServiceSale(x)&&x.date===selected);
         const byOutlet={},byMethod={};
         daySales.forEach(x=>{
             const o=String(x.outletName||"Restaurant"),m=String(x.paymentMethod||"Cash");
@@ -15555,7 +15801,7 @@ function renderReports(){
     const restaurantRevenue=
         sales
         .filter(
-            s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==="function" && fnbSaleIsVoided(s))
+            s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==="function" && fnbSaleIsVoided(s))
         )
         .reduce(
             (sum,s)=>
@@ -15565,6 +15811,7 @@ function renderReports(){
 
 
     const otherCharges=
+        (sales||[]).filter(s=>signatureIsServiceSale(s)&&String(s.propertyId)===String(currentPropertyId)&&String(s.businessDate||s.date).slice(0,10)===String(selected)&&!signatureServiceSaleIsVoided(s)).reduce((n,s)=>n+Number(s.total||0),0)+
         reservations
         .filter(
             r=>r.checkIn===selected
@@ -15610,16 +15857,16 @@ function renderReports(){
 
 
     const outletTotals={};
-sales.filter(s=>s.date===selected && !(typeof fnbSaleIsVoided === "function" && fnbSaleIsVoided(s))).forEach(s=>{const key=String(s.outletName||getPOSOutlets().find(o=>o.id===s.outletId)?.name||"Main Restaurant");outletTotals[key]=(outletTotals[key]||0)+Number(s.total||0);});
+sales.filter(s=>!signatureIsServiceSale(s)&&s.date===selected && !(typeof fnbSaleIsVoided === "function" && fnbSaleIsVoided(s))).forEach(s=>{const key=String(s.outletName||getPOSOutlets().find(o=>o.id===s.outletId)?.name||"Main Restaurant");outletTotals[key]=(outletTotals[key]||0)+Number(s.total||0);});
 const outletBox=document.getElementById("reportRestaurantByOutlet");
 if(outletBox){const entries=Object.entries(outletTotals);outletBox.innerHTML=entries.length?entries.map(([name,total])=>`<div class="report-line"><span>${escapeHtml(name)}</span><strong>${reportMoney(total)}</strong></div>`).join(""):"<div class=\"empty\">No restaurant sales for this date.</div>";}
 
 const outletPerfBox=document.getElementById("reportOutletPerformance");
 if(outletPerfBox){
-  const outlets=getPOSOutlets();
+  const outlets=getPOSOutlets().filter(o=>!signatureServiceOutletType(o.outletType));
   const rows={};
   outlets.forEach(o=>rows[String(o.id)]={id:String(o.id),name:String(o.name||"Outlet"),orders:0,sales:0,cost:0});
-  (sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==="function" && fnbSaleIsVoided(s))).forEach(s=>{
+  (sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==="function" && fnbSaleIsVoided(s))).forEach(s=>{
     const id=String(s.outletId||"legacy");
     if(!rows[id]) rows[id]={id,name:String(s.outletName||"Other"),orders:0,sales:0,cost:0};
     rows[id].orders+=1; rows[id].sales+=fnbSaleAmountLKR(s,Number(s.total||0));
@@ -15631,7 +15878,7 @@ if(outletPerfBox){
       const sid=String(m.saleId||'');
       if(sid) movementCostBySale[sid]=(movementCostBySale[sid]||0)+Math.abs(Number(m.value||0));
     });
-    (sales||[]).filter(s=>String(s.date||s.businessDate||'').slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
+    (sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||'').slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
       const id=String(s.outletId||'legacy');
       if(!rows[id]) rows[id]={id,name:String(s.outletName||'Other'),orders:0,sales:0,cost:0};
       const recorded=Number(s.cogs||0);
@@ -15652,7 +15899,7 @@ if(outletPerfBox){
 const fnbMenuEngBox=document.getElementById("reportFNBMenuEngineering");
 if(fnbMenuEngBox){
   const itemRows={};
-  const daySales=(sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s)));
+  const daySales=(sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s)));
   const movementCostBySale={};
   try{
     const mv=typeof mine==='function'&&typeof rd==='function'&&typeof K!=='undefined'?mine(rd(K.mv)):[];
@@ -15707,7 +15954,7 @@ if(fnbMenuEngBox){
 const fnbPCBox=document.getElementById("reportFNBPaymentCustomer");
 if(fnbPCBox){
   const fnbRows={};
-  (sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
+  (sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
     const outletName=String(s.outletName||getPOSOutlets().find(o=>String(o.id)===String(s.outletId))?.name||"Other");
     const customerType=String(s.customerType||"Unknown");
     const split=signatureFNBSplitParts(s);
@@ -15725,13 +15972,13 @@ if(fnbPCBox){
 const menuItemBox=document.getElementById("reportMenuItemSales");
 const menuItemFilter=document.getElementById("reportMenuItemOutletFilter");
 if(menuItemBox&&menuItemFilter){
-  const outletList=getPOSOutlets();
+  const outletList=getPOSOutlets().filter(o=>!signatureServiceOutletType(o.outletType));
   const previous=menuItemFilter.value||"ALL";
   menuItemFilter.innerHTML='<option value="ALL">All Outlets</option>'+outletList.map(o=>`<option value="${escapeHtml(String(o.id))}">${escapeHtml(o.name)}</option>`).join("");
   if(outletList.some(o=>String(o.id)===String(previous))) menuItemFilter.value=previous; else menuItemFilter.value="ALL";
   const selectedOutlet=menuItemFilter.value;
   const itemRows={};
-  const daySales=(sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s)));
+  const daySales=(sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s)));
   const movementCostBySale={};
   try{
     const mv=typeof mine==='function'&&typeof rd==='function'&&typeof K!=='undefined'?mine(rd(K.mv)):[];
@@ -15766,14 +16013,15 @@ if(menuItemBox&&menuItemFilter){
   menuItemBox.innerHTML=rows.length?rows.map(r=>{const pct=r.sales>0?r.cost/r.sales*100:0;const gp=r.sales-r.cost;return `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.outletName)}</td><td>${r.qty}</td><td style="text-align:right">${reportMoney(r.sales)}</td><td style="text-align:right">${reportMoney(r.cost)}</td><td style="text-align:right">${r.cost>0?pct.toFixed(1)+"%":"—"}</td><td style="text-align:right">${reportMoney(gp)}</td></tr>`;}).join(""):`<tr><td class="empty" colspan="7">No menu item sales for selected date / outlet.</td></tr>`;
   menuItemFilter.onchange=function(){renderReports();};
 }
+if(window.signatureItemPeriodReport)window.signatureItemPeriodReport.init();
 
 // F&amp;B Daily Sales Summary
 const fnbDailyBox=document.getElementById("reportFNBDailySales");
 if(fnbDailyBox){
   const rows={};
-  const outlets=getPOSOutlets();
+  const outlets=getPOSOutlets().filter(o=>!signatureServiceOutletType(o.outletType));
   outlets.forEach(o=>rows[String(o.id)]={id:String(o.id),name:String(o.name||"Outlet"),orders:0,gross:0,discounts:0,net:0,cost:0,cash:0,card:0,room:0,other:0});
-  (sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
+  (sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !(typeof fnbSaleIsVoided==='function' && fnbSaleIsVoided(s))).forEach(s=>{
     const id=String(s.outletId||"legacy");
     if(!rows[id])rows[id]={id,name:String(s.outletName||"Other"),orders:0,gross:0,discounts:0,net:0,cost:0,cash:0,card:0,room:0,other:0};
     const grossGuest=Number(s.subtotal||s.grossTotal||s.totalBeforeDiscount||s.total||0);
@@ -15804,9 +16052,9 @@ if(fnbDailyBox){
 
 function fnbDailyClosingData(selected){
   const rows={};
-  const outlets=getPOSOutlets();
+  const outlets=getPOSOutlets().filter(o=>!signatureServiceOutletType(o.outletType));
   outlets.forEach(o=>rows[String(o.id)]={id:String(o.id),name:String(o.name||"Outlet"),orders:0,net:0,cash:0,card:0,room:0,other:0});
-  (sales||[]).filter(s=>String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !fnbSaleIsVoided(s)).forEach(s=>{
+  (sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.date||s.businessDate||"").slice(0,10)===String(selected) && !fnbSaleIsVoided(s)).forEach(s=>{
     const id=String(s.outletId||"legacy");
     if(!rows[id])rows[id]={id,name:String(s.outletName||"Other"),orders:0,net:0,cash:0,card:0,room:0,other:0};
     // F&B sales may carry the guest/payment amount in USD while Daily Closing
@@ -15879,7 +16127,7 @@ function fnbShiftSales(shift){
   const opened=String(shift.openedAt||"");
   const user=String(shift.cashier||"");
   const outlet=String(shift.outletId||"");
-  const rows=(sales||[]).filter(s=>String(s.propertyId||currentPropertyId)===String(currentPropertyId)&&String(s.date||s.businessDate||"").slice(0,10)===String(shift.date||"")&&String(s.outletId||"")===outlet&&String(s.cashier||"")===user&&(!opened||String(s.dateTime||"")>=opened));
+  const rows=(sales||[]).filter(s=>!signatureIsServiceSale(s)&&String(s.propertyId||currentPropertyId)===String(currentPropertyId)&&String(s.date||s.businessDate||"").slice(0,10)===String(shift.date||"")&&String(s.outletId||"")===outlet&&String(s.cashier||"")===user&&(!opened||String(s.dateTime||"")>=opened));
   const out={orders:0,net:0,cash:0,card:0,room:0,other:0};
   rows.forEach(s=>{
     // Keep the original order visible for audit purposes, but remove voided orders
@@ -15942,7 +16190,7 @@ function fnbCloseCashierShift(id){
 function fnbRefreshCashierShift(){
   if(!hasActionPermission('pos.shift_summary')){const box=document.getElementById('reportFNBCashierShift');if(box)box.innerHTML='<tr><td colspan="14" class="empty">Shift-end sales summary permission is required.</td></tr>';return;}
   const select=document.getElementById("fnbCashierOutletSelect"),box=document.getElementById("reportFNBCashierShift"); if(!select||!box)return;
-  const outlets=getPOSOutlets(); const prev=select.value||""; select.innerHTML=outlets.map(o=>`<option value="${escapeHtml(String(o.id))}">${escapeHtml(String(o.name||"Outlet"))}</option>`).join(""); if(outlets.some(o=>String(o.id)===prev))select.value=prev;
+  const outlets=getPOSOutlets().filter(o=>!signatureServiceOutletType(o.outletType)); const prev=select.value||""; select.innerHTML=outlets.map(o=>`<option value="${escapeHtml(String(o.id))}">${escapeHtml(String(o.name||"Outlet"))}</option>`).join(""); if(outlets.some(o=>String(o.id)===prev))select.value=prev;
   const date=String(document.getElementById("reportDate")?.value||cashierBusinessDate()||localDateString());
   const selected=String(select.value||"");
   const rows=fnbCashierShiftRows().filter(x=>String(x.propertyId||currentPropertyId)===String(currentPropertyId)&&String(x.date||"")===date&&(!selected||String(x.outletId||"")===selected));
@@ -17105,6 +17353,14 @@ function getAccounts(){
       changed=true;
     }
   });
+  const svcTypes=new Set((settings?.restaurants||[]).map(o=>signatureServiceOutletType(o.outletType)));
+  (sales||[]).filter(x=>String(x.propertyId||'')===String(currentPropertyId)&&signatureIsServiceSale(x)).forEach(x=>svcTypes.add(x.outletType));
+  for(const [kind,name,preferred] of [['Laundry','Laundry Revenue',4210],['Transport','Transfer / Transportation Revenue',4220]]){
+    if(!svcTypes.has(kind)||all.some(a=>String(a.propertyId)===String(currentPropertyId)&&a.name===name))continue;
+    const existing=all.filter(a=>String(a.propertyId)===String(currentPropertyId));
+    let code=preferred;while(existing.some(a=>String(a.code)===String(code)))code++;
+    all.push({code:String(code),name,type:'Revenue',id:accId('coa'),propertyId:currentPropertyId});changed=true;
+  }
   if(changed) accWrite(ACC_STORE.accounts,all);
   return accProp(all);
 }
@@ -17582,6 +17838,12 @@ function dailyRevenueRows(date){
   }).forEach(x=>{
     const savedBilling=signatureTableLKRAccountingSnapshot(x);
     const amount=savedBilling?savedBilling.subtotal:Number(x.total||x.amount||0); if(amount<=0)return;
+    // Service sales participate in the existing daily accrual and payment posting.
+    if(signatureIsServiceSale(x)){
+      if(!savedBilling)return; // only a valid saved LKR snapshot may post.
+      rows.push({date:d,source:'Additional Service POS',revenueSource:x.outletType+' POS',reference:x.invoiceNo||x.id,description:'['+x.outletName+'] '+(x.customerName||'Walk-In'),amount:savedBilling.subtotal,account:signatureServiceRevenueAccount(x)});
+      return;
+    }
     const r=reservations.find(z=>z.id===x.reservationId);
     const outlets=getPOSOutlets();
     const outlet=outlets.find(o=>String(o.id)===String(x.outletId||''));
@@ -17701,7 +17963,7 @@ function dailyRevenueTaxAmounts(date){
   const serviceEnabled=taxBool(taxProp.serviceChargeEnabled);
   const vatRate=Math.max(0,Number(taxProp.vatRate??taxProp.taxRate??0)||0);
   const serviceRate=Math.max(0,Number(taxProp.serviceChargeRate??0)||0);
-  const base=['Room Revenue','Restaurant Revenue','Bar Revenue','Experience / Recreation Revenue','Other Operating Revenue'].reduce((sum,k)=>sum+Math.max(0,Number(totals[k]||0)),0);
+  const base=['Room Revenue','Restaurant Revenue','Bar Revenue','Experience / Recreation Revenue','Other Operating Revenue','Laundry Revenue','Transfer / Transportation Revenue'].reduce((sum,k)=>sum+Math.max(0,Number(totals[k]||0)),0);
   const paidSnapshots=signatureTableLKRDailyPaidSnapshots(date);
   if(paidSnapshots.length){
     // Paid table bills retain their saved amounts, enabled flags and rates even
@@ -17821,7 +18083,7 @@ function renderDailyRevenuePosting(){
   if(dateEl){dateEl.max=current;if(!dateEl.value || dateEl.value>current)dateEl.value=current;}
   const d=dailyRevenueSelectedDate(), rows=dailyRevenueRows(d), commissionRows=dailyRevenueOtaCommissionRows(d), taCommissionRows=dailyRevenueTravelAgentCommissionRows(d), totals=dailyRevenueTotals(d);
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=accMoney(v);};
-  set('dailyPostRoom',totals['Room Revenue']||0);set('dailyPostRestaurant',totals['Restaurant Revenue']||0);set('dailyPostBar',totals['Bar Revenue']||0);set('dailyPostExperience',totals['Experience / Recreation Revenue']||0);set('dailyPostOther',totals['Other Operating Revenue']||0);
+  set('dailyPostRoom',totals['Room Revenue']||0);set('dailyPostRestaurant',totals['Restaurant Revenue']||0);set('dailyPostBar',totals['Bar Revenue']||0);set('dailyPostExperience',totals['Experience / Recreation Revenue']||0);set('dailyPostOther',(totals['Other Operating Revenue']||0)+(totals['Laundry Revenue']||0)+(totals['Transfer / Transportation Revenue']||0));
   const taxAmounts=dailyRevenueTaxAmounts(d);
   set('dailyPostTax',taxAmounts.serviceCharge+taxAmounts.vat);
   const posted=dailyRevenueJournalExists(d), fnbDelta=dailyRevenueFNBDelta(d), experienceDelta=dailyRevenueExperienceDelta(d);
@@ -21208,7 +21470,7 @@ const rkey=(o,i)=>String(o||'')+'|'+String(i||'');
 /* Resolve recipes robustly across older menu/recipe records.
    Older recipes may not have outletId even though the menu item now belongs to an outlet. */
 function findRecipeForMenuItem(item){
-  if(!item)return null;
+  if(!item||item.openItem===true||String(item.id||'').startsWith('open_item_'))return null;
   const R=recipes();
   let rc=R.find(r=>rkey(r.outletId,r.menuItemId)===rkey(item.outletId,item.id));
   if(rc)return rc;
@@ -21220,7 +21482,7 @@ function findRecipeForMenuItem(item){
 }
 function menuItems(){
   const out=[];
-  try{(getPOSOutlets()||[]).forEach(o=>(o.posMenu||[]).forEach(i=>out.push({id:i.id,name:i.name,category:i.category||'General',price:num(i.price),active:i.active!==false,outletId:o.id,outletName:o.name})));}catch(e){}
+  try{(getPOSOutlets()||[]).filter(o=>!signatureServiceOutletType(o.outletType)).forEach(o=>(o.posMenu||[]).forEach(i=>out.push({id:i.id,name:i.name,category:i.category||'General',price:num(i.price),active:i.active!==false,outletId:o.id,outletName:o.name})));}catch(e){}
   return out;
 }
 function recipeCost(rc,st,A){
@@ -21700,7 +21962,7 @@ window.stDeleteRecipe=function(){
 window.storesOnPOSSale=function(saleId,force){
   if(!force&&!sset().autoDeduct)return;
   const sale=(sales||[]).find(x=>x.id===saleId);
-  if(!sale||sale.stockDeducted)return;
+  if(!sale||sale.stockDeducted||signatureIsServiceSale(sale))return;
   const R=recipes(),lines=[],missing=[];
   (sale.items||[]).forEach(it=>{
     const rc=findRecipeForMenuItem({id:it.id,name:it.name,outletId:sale.outletId,outletName:sale.outletName});
@@ -21729,7 +21991,7 @@ window.storesOnPOSSale=function(saleId,force){
 window.repairUnpostedPOSSales=function(){
   if(!sset().autoDeduct)return;
   const M=mine(rd(K.mv));
-  (sales||[]).filter(s=>s && !s.voided && !s.isVoided && s.status!=="Voided")
+  (sales||[]).filter(s=>s && !signatureIsServiceSale(s) && !s.voided && !s.isVoided && s.status!=="Voided")
     .forEach(s=>{
       try{
         /* Do not trust stockDeducted alone: older saves could set the flag even when
@@ -21752,7 +22014,7 @@ window.repairUnpostedPOSSales=function(){
 /* Repair a single invoice even when its legacy stockDeducted flag is already true. */
 window.repairPOSSaleMovement=function(invoiceNo){
   const sale=(sales||[]).find(s=>String(s.invoiceNo||'')===String(invoiceNo||''));
-  if(!sale){alert('Restaurant invoice not found: '+invoiceNo);return false;}
+  if(!sale||signatureIsServiceSale(sale)){alert('No restaurant recipe invoice found: '+invoiceNo);return false;}
   const M=mine(rd(K.mv));
   const exists=M.some(m=>m&&m.type==='sale'&&(String(m.saleId||'')===String(sale.id)||String(m.ref||'')===String(sale.invoiceNo||'')));
   if(exists){alert(invoiceNo+' already has a POS stock movement.');return true;}
@@ -21828,6 +22090,7 @@ function foodCostData(from,to){
   };
   const mv=mine(rd(K.mv));
   (sales||[]).forEach(s=>{
+    if(signatureIsServiceSale(s))return;
     const d=String(s.businessDate||s.date||'').slice(0,10);if(d<from||d>to)return;
     if(fnbReportSaleIsVoided(s,mv))return;
     (s.items||[]).forEach(it=>{
@@ -22759,6 +23022,8 @@ function applyCloudContext(ctx){
         active:((String(profile.status||"active").toLowerCase()==="active") || String(authUser?.email||"").toLowerCase()==="thanayam@gmail.com"),
         propertyId:(normalizeCloudRole(profile,authUser)==="Admin")?"all":(primary||assignedIds[0]||state.currentPropertyId),
         propertyIds:assignedIds,
+        posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(ctx.permissionRows),
+        posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(ctx.permissionRows, "open_item"),
         permissions:{pages:[...new Set(pagePerms)],actions:[...new Set(actionPerms)],reports:[...new Set(reportPerms)]},
         cloudManaged:true
     };
@@ -22890,6 +23155,8 @@ async function syncSupabaseUsers(){
                 active:String(pr.status||"active").toLowerCase()==="active",
                 propertyId:userProperty,
                 propertyIds:ua.map(x=>x.property_id).filter(Boolean),
+                posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id)),
+                posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id), "open_item"),
                 permissions:{
                     pages:pp.filter(x=>x.module==="page").map(x=>x.action),
                     actions:pp.filter(x=>x.module!=="page"&&x.module!=="report"&&x.module!=="profile_meta").map(x=>x.module+"."+x.action),
@@ -26350,7 +26617,54 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   window.__signatureAccountingJournalCloud397=true;
   const TABLE='pms_cloud_records';
   const PREFIX='signature_pms_accounting_journal_';
-  const POLL_MS=30000; // Reduce repeated full journal reads; explicit writes remain immediate.
+  const POLL_MS=30000; // Check for unsynced journals every 30 seconds.
+  const IDLE_RECONCILE_MS=120000; // Full background read only every 2 minutes when nothing changed.
+  const PAGE_SIZE=500;
+  let warmScope='', lastSuccessfulRead=0, nextAutoAttempt=0, failureCount=0;
+  const stableJson=value=>JSON.stringify(value,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+  const payloadOf=(j,p)=>({...j,propertyId:p});
+  const sigOf=(j,p)=>stableJson(payloadOf(j,p));
+  function rememberCloudRows(rows,p){
+    for(const r of rows){
+      if(!r?.data||!r.storage_key||String(r.data.propertyId||p)!==p)continue;
+      publishedJournalSignatures.set(p+'::'+String(r.storage_key),sigOf(r.data,p));
+    }
+  }
+  // Keyset paging: never assume PostgREST's row cap is at least 1,000.
+  // Only accepts complete reads. No database mutation is performed here.
+  async function readJournalRows(c,p,afterTime=''){
+    const result=[],seen=new Set();let last='';
+    for(let page=0;page<1000;page++){
+      if(pid()!==p||window.__signaturePropertyCleanupInProgress)throw new Error('Accounting scope changed; read paused.');
+      let q=c.from(TABLE).select('storage_key,data,updated_at').eq('property_id',p).like('storage_key',PREFIX+'%');
+      if(afterTime)q=q.gt('updated_at',afterTime);
+      if(last)q=q.gt('storage_key',last);
+      const r=await q.order('storage_key',{ascending:true}).limit(PAGE_SIZE);
+      if(r.error)throw r.error;
+      if(!Array.isArray(r.data))throw new Error('Incomplete accounting journal read.');
+      if(!r.data.length)return result;
+      for(const row of r.data){
+        if(!row?.storage_key||String(row.storage_key)===last||seen.has(String(row.storage_key)))throw new Error('Accounting page order changed; retry later.');
+        last=String(row.storage_key);seen.add(last);result.push(row);
+      }
+    }
+    throw new Error('Accounting paging safety limit reached.');
+  }
+  function failedCycle(){
+    failureCount=Math.min(failureCount+1,5);
+    nextAutoAttempt=Date.now()+Math.min(300000,30000*Math.pow(2,failureCount-1));
+  }
+  function successfulCycle(){failureCount=0;nextAutoAttempt=0;lastSuccessfulRead=Date.now();}
+  async function autoCycle(){
+    if(busy||Date.now()<nextAutoAttempt)return;
+    const p=pid();
+    if(!p)return;
+    // Do not defer new or changed local journals (including after a tab becomes hidden).
+    const dirty=localMine(p).some(j=>publishedJournalSignatures.get(p+'::'+journalKey(j))!==sigOf(j,p));
+    if(!dirty&&lastProperty===p&&warmScope&&Date.now()-lastSuccessfulRead<IDLE_RECONCILE_MS)return;
+    return cycle();
+  }
   const CLEANUP_LOCK_KEY='signature_pms_revenue_cleanup_lock';
   let lastProperty='';
   let busy=false;
@@ -26387,6 +26701,7 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
     return changed;
   }
   async function publishAtExistingKey(c,p,u,storageKey,j){
+    if(pid()!==p||window.__signaturePropertyCleanupInProgress)throw new Error('Accounting scope changed; sync paused.');
     const payload={property_id:p,storage_key:storageKey,data:{...j,propertyId:p},updated_by:u,updated_at:new Date().toISOString()};
     const r=await c.from(TABLE).upsert(payload,{onConflict:'property_id,storage_key'});
     if(r.error)throw r.error;
@@ -26407,8 +26722,9 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   }
   async function publishOne(c,p,u,j){
     if(!j || String(j.propertyId||p)!==p)return false;
+    if(pid()!==p||window.__signaturePropertyCleanupInProgress)throw new Error('Accounting scope changed; sync paused.');
     const storageKey=journalKey(j);
-    const signature=JSON.stringify({...j,propertyId:p});
+    const signature=sigOf(j,p);
     const cacheKey=p+'::'+storageKey;
     if(publishedJournalSignatures.get(cacheKey)===signature)return false;
     const payload={property_id:p,storage_key:storageKey,data:{...j,propertyId:p},updated_by:u,updated_at:new Date().toISOString()};
@@ -26436,7 +26752,10 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
     try{
       const u=await uid(c); if(!u)return;
       if(window.__signaturePropertyCleanupInProgress)return;
+      const scope=p+'::'+u;
+      if(warmScope!==scope){publishedJournalSignatures.clear();warmScope='';lastSuccessfulRead=0;}
       if(lastProperty!==p)lastProperty=p;
+      if(pid()!==p)return;
       const lockState=await window.signaturePMSReadCleanupLock(c,p);
       if(!lockState?.verified)throw new Error('Revenue cleanup lock could not be verified; accounting sync paused for safety.');
       const cleanupLocked=lockState.active===true;
@@ -26460,11 +26779,11 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
         if(freshLocalMigrated)writeLocal(localAll().filter(j=>String(j?.propertyId||p)!==p).concat(safeLocal));
         for(const j of freshLocal){try{await publishOne(c,p,u,j)}catch(e){console.warn('New accounting journal publish during cleanup lock failed:',e?.message||e)}}
         if(lockStarted>0){
-          const freshQ=await c.from(TABLE).select('storage_key,data,updated_at').eq('property_id',p).like('storage_key',PREFIX+'%').gt('updated_at',new Date(lockStarted).toISOString());
-          if(freshQ.error)throw freshQ.error;
+          const freshRows=await readJournalRows(c,p,new Date(lockStarted).toISOString());
+          if(pid()!==p)return;
           if(window.__signaturePropertyCleanupInProgress)return;
           const freshCloud=[];
-          for(const r of (freshQ.data||[]).filter(r=>r&&r.data)){
+          for(const r of freshRows.filter(r=>r&&r.data)){
             const j={...r.data,propertyId:String(r.data.propertyId||p)};
             if(predatesCleanup(j))continue;
             if(normalizeTravelAgentCommissionJournal(j,p)){
@@ -26485,7 +26804,7 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
           writeLocal(localAll().filter(j=>String(j?.propertyId||p)!==p).concat(safeLocal));
         }
         console.warn('Accounting journal sync is restricted by the active cleanup lock; stale pre-cleanup operational journals were excluded.');
-        return;
+        successfulCycle();return;
       }
       const localBefore=localMine(p);
       const eligibleLocal=localBefore.filter(j=>!predatesCleanup(j));
@@ -26496,14 +26815,29 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
       }
       const local=typeof window.dedupeAccountingJournalRows==='function'
         ? window.dedupeAccountingJournalRows(eligibleLocal,p) : eligibleLocal;
-      /* Publish only the deduplicated local snapshot, then reconcile it with
-         cloud. This prevents old copies on a device from being re-published
-         as additional Accounting postings on every polling cycle. */
-      for(const j of local){try{await publishOne(c,p,u,j)}catch(e){console.warn('Accounting journal cloud publish failed:',e?.message||e)}}
-      const q=await c.from(TABLE).select('storage_key,data,updated_at').eq('property_id',p).like('storage_key',PREFIX+'%');
-      if(q.error)throw q.error;
-      if(window.__signaturePropertyCleanupInProgress)return;
-      const cloudRows=(q.data||[]).filter(r=>r&&r.data);
+      // FIX91: cold-start verification seeds only exact cloud-confirmed payloads.
+      // Previously each page reload blindly upserted every local journal before reading.
+      let preflight=null, attempted=false, writeFailed=false;
+      const localSnapshot=JSON.stringify(localMine(p));
+      if(!warmScope){
+        preflight=await readJournalRows(c,p);
+        if(pid()!==p||window.__signaturePropertyCleanupInProgress)return;
+        rememberCloudRows(preflight,p);
+        warmScope=scope;
+      }
+      for(const j of local){
+        if(pid()!==p||window.__signaturePropertyCleanupInProgress)return;
+        if(publishedJournalSignatures.get(p+'::'+journalKey(j))===sigOf(j,p))continue;
+        attempted=true;
+        try{await publishOne(c,p,u,j)}catch(e){writeFailed=true;console.warn('Accounting journal cloud publish failed:',e?.message||e);break;}
+      }
+      if(writeFailed){failedCycle();return false;} // Stop the batch at the first failed request.
+      const rows=preflight&&!attempted?preflight:await readJournalRows(c,p);
+      if(pid()!==p||window.__signaturePropertyCleanupInProgress)return;
+      const cloudRows=rows.filter(r=>r&&r.data);
+      // Read-confirmed signatures prevent hydrated rows from being published
+      // as new writes on the next timer cycle. Failed writes remain retryable.
+      rememberCloudRows(cloudRows,p);
       const cloud=[];
       for(const r of cloudRows){
         const row={...r.data};
@@ -26516,14 +26850,19 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
         cloud.push(row);
       }
       const merged=mergeJournals(local,cloud,p);
-      if(JSON.stringify(merged)!==JSON.stringify(localBefore)){
-        writeLocal(localAll().filter(j=>String(j?.propertyId||p)!==p).concat(merged));
+      // A journal may have been posted during network I/O; do not replace
+      // that newer local snapshot with one containing only earlier rows.
+      if(pid()!==p||window.__signaturePropertyCleanupInProgress)return;
+      if(!writeFailed && JSON.stringify(localMine(p))===localSnapshot && JSON.stringify(merged)!==JSON.stringify(localBefore)){
+        if(!writeLocal(localAll().filter(j=>String(j?.propertyId||p)!==p).concat(merged)))throw new Error('Accounting local cache could not be saved; cloud records were retained.');
         try{if(typeof renderAccounting==='function')renderAccounting()}catch(e){}
         try{if(typeof renderDailyRevenuePosting==='function')renderDailyRevenuePosting()}catch(e){}
         try{if(typeof renderDailyPaymentPosting==='function')renderDailyPaymentPosting()}catch(e){}
         try{if(typeof renderJournalReview==='function')renderJournalReview()}catch(e){}
       }
-    }catch(e){console.warn('Accounting journal cloud sync failed:',e?.message||e)}
+      if(writeFailed){failedCycle();return false;}
+      successfulCycle();return true;
+    }catch(e){failedCycle();console.warn('Accounting journal cloud sync failed:',e?.message||e);return false}
     finally{busy=false}
   }
   window.signatureAccountingJournalCloud={
@@ -26534,8 +26873,8 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
       return !busy;
     }
   };
-  setTimeout(cycle,2500);
-  setInterval(cycle,POLL_MS);
+  setTimeout(autoCycle,2500);
+  setInterval(autoCycle,POLL_MS);
 })();
 </script>
 <script id="v2-1-402-hr-payroll-cloud">
@@ -28400,6 +28739,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       active:String(pr.status||'active').toLowerCase()==='active',
       propertyId:primaryProperty,
       propertyIds:ua.map(x=>x.property_id).filter(Boolean),
+      posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(pp),
+      posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(pp, "open_item"),
       permissions:{
         pages:scopedPermissions.filter(x=>x.module==='page').map(x=>x.action),
         actions:scopedPermissions.filter(x=>x.module!=='page'&&x.module!=='report'&&x.module!=='profile_meta').map(x=>x.module+'.'+x.action),
@@ -28543,6 +28884,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         active:String(first.status||'active').toLowerCase()==='active',
         propertyId,
         propertyIds:ua.map(x=>x.property_id).filter(Boolean),
+        posBackOverridePropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id)),
+        posOpenItemPropertyIds:signatureFNBBackOverridePropertyIds(perms.filter(x=>String(x.user_id)===id), "open_item"),
         permissions:{
           pages:pp.filter(x=>x.module==='page').map(x=>x.action),
           actions:pp.filter(x=>x.module!=='page'&&x.module!=='report'&&x.module!=='profile_meta').map(x=>x.module+'.'+x.action),
@@ -33379,6 +33722,521 @@ function addGroupEntry(){
 const oldRenderRes=w.renderReservations;
 w.renderReservations=function(){const v=oldRenderRes.apply(this,arguments);addGroupEntry();return v;};
 document.addEventListener('DOMContentLoaded',addGroupEntry);
+})();
+
+</script>
+<script id="signature-fix92-period-item-report">
+/* FIX92 — read-only POS item-period report; no new cloud requests or storage writes. */
+(function(){
+'use strict';
+const root=window, $=id=>document.getElementById(id);
+const str=v=>String(v??'').trim(), lower=v=>str(v).toLowerCase();
+const esc=v=>str(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dateOf=v=>{const d=str(v).slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:'';};
+const isVoid=x=>!!x&&([x.status,x.saleStatus,x.orderStatus].some(v=>['void','voided','cancelled','canceled'].includes(lower(v)))||x.voided===true||x.isVoided===true||x.cancelled===true||x.isCancelled===true);
+function saleType(s){
+ const method=lower(s.paymentMethod),internal=lower(s.internalTransactionType);
+ if(['foc','complimentary','free of charge'].includes(method)||['foc','complimentary','free of charge'].includes(internal))return 'foc';
+ if(method==='included meal'||internal==='included meal'||s.internalTransaction===true)return 'included';
+ return 'sold';
+}
+function itemMeta(i,s,menus){
+ const oid=str(i.outletId||s.outletId)||'legacy';
+ const outlet=menus.find(m=>str(m.id)===oid);
+ const name=str(i.name||i.menuItemName)||'Unnamed item';
+ const items=Array.isArray(outlet?.posMenu)?outlet.posMenu:[];
+ let cat=str(i.category);
+ if(!cat){
+  const itemId=str(i.id||i.menuItemId), byId=itemId?items.filter(m=>str(m.id)===itemId):[];
+  const byName=items.filter(m=>lower(m.name)===lower(name));
+  const match=byId.length===1?byId[0]:byName.length===1?byName[0]:null;
+  cat=str(match?.category);
+ }
+ return {oid,outlet:str(i.outletName||s.outletName||outlet?.name)||'Other / legacy',category:cat||'Uncategorised',name,itemId:str(i.id||i.menuItemId)};
+}
+// Pure aggregation, kept separate from existing daily reports.
+function build(data,property,filters,menus){
+ const from=dateOf(filters.from),to=dateOf(filters.to);
+ if(!property||!from||!to||from>to)return {error:'Select a valid From and To date.',rows:[],categories:[],outlets:[],invoiceCount:0,totals:{sold:0,foc:0,included:0,total:0}};
+ const unique=new Map();
+ for(const s of Array.isArray(data)?data:[]){
+  if(!s||s.serviceOutlet98===true||str(s.propertyId)!==str(property))continue;
+  const key=str(s.id)?'id:'+str(s.id):str(s.invoiceNo)?'invoice:'+str(s.invoiceNo):'';
+  if(!key)continue;
+  const old=unique.get(key);
+  // A stale invoice snapshot must never revive a previously voided invoice.
+  if(old&&isVoid(old)&&!isVoid(s))continue;
+  unique.set(key,s);
+ }
+ const cats=new Map(), outlets=new Map(), rows=new Map(), invoices=new Set();
+ let partialRefunds=0;
+ const selectedOutlet=filters.outlet||'ALL',selectedCat=filters.category||'ALL',search=lower(filters.search);
+ for(const [key,s] of unique){
+  const day=dateOf(s.businessDate)||dateOf(s.date)||dateOf(s.dateTime);
+  if(!day||day<from||day>to||isVoid(s))continue;
+  const kind=saleType(s);let matched=false;
+  for(const i of Array.isArray(s.items)?s.items:[]){
+   if(!i||isVoid(i))continue;
+   const qty=Number(i.qty??i.quantity);
+   if(!Number.isFinite(qty)||qty<=0)continue;
+   const m=itemMeta(i,s,menus), ckey=lower(m.category);
+   cats.set(ckey,m.category);outlets.set(m.oid,m.outlet);
+   if(selectedOutlet!=='ALL'&&selectedOutlet!==m.oid)continue;
+   if(selectedCat!=='ALL'&&selectedCat!==ckey)continue;
+   if(search&&!lower(m.name).includes(search))continue;
+   // IDs distinguish different products with the same display name;
+   // legacy rows without an id group by their recorded name/category/outlet.
+   const k=JSON.stringify([m.oid,ckey,m.itemId?'id:'+m.itemId:'name:'+lower(m.name)]);
+   if(!rows.has(k))rows.set(k,{name:m.name,category:m.category,outlet:m.outlet,sold:0,foc:0,included:0,total:0});
+   const r=rows.get(k);r[kind]+=qty;r.total+=qty;matched=true;
+  }
+  if(matched){invoices.add(key);if(Number(s.refundedAmount||s.refundAmount||0)>0)partialRefunds++;}
+ }
+ const out=[...rows.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)||a.outlet.localeCompare(b.outlet));
+ const totals=out.reduce((t,r)=>{for(const f of ['sold','foc','included','total'])t[f]+=r[f];return t;},{sold:0,foc:0,included:0,total:0});
+ return {rows:out,categories:[...cats].sort((a,b)=>a[1].localeCompare(b[1])),outlets:[...outlets].sort((a,b)=>a[1].localeCompare(b[1])),invoiceCount:invoices.size,totals,partialRefunds,from,to};
+}
+function csvCell(v){
+ if(typeof v==='number'&&Number.isFinite(v))return String(v);
+ let val=String(v??'');
+ // Prevent formula execution in spreadsheet apps, including prefixed whitespace.
+ if(/^[\s\u0000-\u001f]*[=+\-@]/.test(val)||/^[\t\r\n]/.test(val))val="'"+val;
+ return '"'+val.replace(/"/g,'""')+'"';
+}
+const columns=['Menu item','Category','Outlet','Sold qty','FOC qty','Included meal qty','Total POS qty'];
+const rowValues=r=>[r.name,r.category,r.outlet,r.sold,r.foc,r.included,r.total];
+const totalValues=t=>['TOTAL','','',t.sold,t.foc,t.included,t.total];
+function csv(report,context={}){
+ const rows=[['Property',context.propertyName||''],['From',report.from,'To',report.to],['Category',context.category||'All','Outlet',context.outlet||'All','Item search',context.search||''],['Matched invoices',report.invoiceCount],columns,...report.rows.map(rowValues),totalValues(report.totals),['Source: loaded settled POS invoice quantities; not physical stock usage. Voided invoices excluded.']];
+ return '\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+}
+const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:3});
+const permit=()=>!!(typeof canAccessPage==='function'&&canAccessPage('reports')&&typeof canAccessReport==='function'&&canAccessReport('fnb_menu_item_sales'));
+let scope='',lastReport=null;
+const reportHint='Based on loaded settled POS invoices for the selected property and business-date range. Voided invoices are excluded. Includes FOC and included meals; does not measure wastage, transfers, open orders or actual physical stock usage. Monetary refunds are not converted into item quantities.';
+function today(){return dateOf(typeof localDateString==='function'?localDateString():new Date().toISOString());}
+function dates(kind){
+ const t=today(),d=new Date(t+'T12:00:00Z'),y=d.getUTCFullYear(),m=d.getUTCMonth();
+ const iso=x=>x.toISOString().slice(0,10);
+ if(kind==='today')return [t,t];
+ if(kind==='week'){const first=new Date(d);first.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return [iso(first),t];}
+ if(kind==='last')return [iso(new Date(Date.UTC(y,m-1,1))),iso(new Date(Date.UTC(y,m,0)))];
+ return [iso(new Date(Date.UTC(y,m,1))),t];
+}
+function filterValues(){
+ return {from:$('sigItemFrom')?.value||'',to:$('sigItemTo')?.value||'',outlet:$('sigItemOutlet')?.value||'ALL',category:$('sigItemCategory')?.value||'ALL',search:$('sigItemSearch')?.value||''};
+}
+function contextMenus(){
+ const st=typeof settings!=='undefined'?settings:null;
+ if(!st)return [];
+ if(Array.isArray(st.restaurants)&&st.restaurants.length)return st.restaurants;
+ return [{id:str(st.selectedPOSOutletId)||'legacy',name:'Restaurant',posMenu:Array.isArray(st.posMenu)?st.posMenu:[]}];
+}
+function setOptions(el,options,label,previous){
+ if(!el)return;
+ const opts=options.slice();
+ // Preserve a selected filter even when the newly chosen period has no matching sales.
+ // Never silently broaden Beer to All categories in a zero-result month.
+ if(previous&&previous!=='ALL'&&!opts.some(([k])=>k===previous)){
+  const oldLabel=el.selectedOptions?.[0]?.textContent||previous;opts.push([previous,oldLabel]);
+ }
+ el.innerHTML='<option value="ALL">'+esc(label)+'</option>'+opts.map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join('');
+ el.value=previous&&opts.some(([k])=>k===previous)?previous:'ALL';
+}
+function clear(message){
+ lastReport=null;const body=$('sigItemBody');if(body)body.innerHTML='<tr><td colspan="7" class="empty">'+esc(message)+'</td></tr>';
+ const foot=$('sigItemFoot');if(foot)foot.innerHTML='';
+ const sum=$('sigItemSummary');if(sum)sum.textContent='';
+ for(const id of ['sigItemPrint','sigItemExport']){const el=$(id);if(el)el.disabled=true;}
+}
+function init(){
+ const box=$('sigItemPeriod');if(!box)return false;
+ const p=typeof currentPropertyId!=='undefined'?str(currentPropertyId):'';
+ const section=$('sigItemReportSection');
+ if(!permit()||!p){box.style.display='none';if(section)section.style.display='none';scope='';clear('Report unavailable.');return false;}
+ box.style.display='';if(section)section.style.display='';
+ if(p!==scope){
+  scope=p;const [from,to]=dates('month');$('sigItemFrom').value=from;$('sigItemTo').value=to;$('sigItemSearch').value='';
+  const menus=contextMenus(), cats=new Map(), outlets=new Map();
+  for(const o of menus){const id=str(o.id);if(id)outlets.set(id,str(o.name)||'Other');for(const m of Array.isArray(o.posMenu)?o.posMenu:[]){const c=str(m.category);if(c)cats.set(lower(c),c);}}
+  setOptions($('sigItemCategory'),[...cats].sort((a,b)=>a[1].localeCompare(b[1])),'All categories','ALL');setOptions($('sigItemOutlet'),[...outlets].sort((a,b)=>a[1].localeCompare(b[1])),'All outlets','ALL');
+  clear('Choose a date range and select Generate Report.');
+ }
+ return true;
+}
+function render(){
+ if(!init())return null;
+ const input=filterValues(), data=typeof sales!=='undefined'&&Array.isArray(sales)?sales:[];
+ const menus=contextMenus();let report=build(data,scope,input,menus);
+ if(report.error){clear(report.error);return null;}
+ setOptions($('sigItemCategory'),report.categories,'All categories',input.category);
+ setOptions($('sigItemOutlet'),report.outlets,'All outlets',input.outlet);
+ const adjusted=filterValues();
+ if(adjusted.outlet!==input.outlet||adjusted.category!==input.category)report=build(data,scope,adjusted,menus);
+ if(report.error){clear(report.error);return null;}
+ const body=$('sigItemBody'),foot=$('sigItemFoot'),sum=$('sigItemSummary');
+ body.innerHTML=report.rows.length?report.rows.map(r=>'<tr><td><strong>'+esc(r.name)+'</strong></td><td>'+esc(r.category)+'</td><td>'+esc(r.outlet)+'</td>'+['sold','foc','included','total'].map(f=>'<td style="text-align:right">'+qty(r[f])+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="7" class="empty">No matching settled POS items in the loaded records.</td></tr>';
+ foot.innerHTML='<tr><th colspan="3">Total</th>'+['sold','foc','included','total'].map(f=>'<th style="text-align:right">'+qty(report.totals[f])+'</th>').join('')+'</tr>';
+ sum.textContent=report.from+' to '+report.to+' • '+report.invoiceCount+' matching invoices • '+report.rows.length+' item rows'+(report.partialRefunds?' • '+report.partialRefunds+' invoice(s) with monetary refund; quantities retained.':'');
+ lastReport=report;
+ const exportBtn=$('sigItemExport'),printBtn=$('sigItemPrint');exportBtn.disabled=false;printBtn.disabled=!(typeof canDo==='function'&&canDo('reports.print'));
+ return report;
+}
+function preset(kind){if(!init())return;const [from,to]=dates(kind);$('sigItemFrom').value=from;$('sigItemTo').value=to;render();}
+function reportContext(){
+ const p=typeof getProperty==='function'?getProperty():null;
+ return {propertyName:str(p?.property||p?.name||p?.hotelName||p?.propertyName)||scope,category:$('sigItemCategory')?.selectedOptions[0]?.textContent||'All categories',outlet:$('sigItemOutlet')?.selectedOptions[0]?.textContent||'All outlets',search:$('sigItemSearch')?.value||''};
+}
+function exportCsv(){
+ if(!permit())return;
+ const report=render();if(!report)return;
+ const data=csv(report,reportContext()),url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8;'}));const a=document.createElement('a');
+ a.href=url;a.download='POS_Item_Report_'+report.from+'_'+report.to+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function print(){
+ if(!permit()||typeof canDo!=='function'||!canDo('reports.print'))return;
+ const report=render();if(!report)return;
+ const ctx=reportContext(), w=window.open('','_blank','width=900,height=700');
+ if(!w){alert('Allow pop-ups to print this report.');return;}
+ const h='<!doctype html><html><head><meta charset="utf-8"><title>POS Item Report</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;color:#16232a;font-size:11px}h1{font-size:21px;margin:0 0 6px}h2{font-size:14px;margin:4px 0}p{margin:6px 0;color:#444}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #bdc7cb;padding:7px;text-align:left}th{background:#edf2f4}td:nth-child(n+4),th:nth-child(n+4){text-align:right}thead{display:table-header-group}tr{break-inside:avoid}tfoot{display:table-row-group;font-weight:bold}</style></head><body><h1>'+esc(ctx.propertyName)+'</h1><h2>POS Item Sales &amp; Consumption (Recorded Quantities)</h2><p>'+esc(report.from)+' to '+esc(report.to)+' | '+esc(ctx.outlet)+' | '+esc(ctx.category)+(ctx.search?' | Search: '+esc(ctx.search):'')+'</p><p>'+report.invoiceCount+' matching invoices</p><table><thead><tr>'+columns.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+report.rows.map(r=>'<tr>'+rowValues(r).map((v,i)=>'<td>'+esc(i>=3?qty(v):v)+'</td>').join('')+'</tr>').join('')+'</tbody><tfoot><tr>'+totalValues(report.totals).map((v,i)=>'<td>'+esc(i>=3?qty(v):v)+'</td>').join('')+'</tr></tfoot></table><p>'+esc(reportHint)+'</p></body></html>';
+ w.document.open();w.document.write(h);w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch(e){}},300);
+}
+root.signatureItemPeriodCore={build,csv,dates};
+root.signatureItemPeriodReport={init,render,preset,exportCsv,print};
+})();
+
+</script>
+<script id="signature-fix95-fnb-report-print">
+(function(){
+  'use strict';
+  const reports=Object.freeze({
+    fnbOutletPerformanceSection:{key:'fnb_outlet_performance',title:'Restaurant / Outlet Performance'},
+    fnbMenuItemSalesSection:{key:'fnb_menu_item_sales',title:'Menu Item Sales Analysis',filter:'reportMenuItemOutletFilter'},
+    fnbMenuEngineeringSection:{key:'fnb_menu_engineering',title:'F&B Menu Engineering'},
+    fnbPaymentCustomerSection:{key:'fnb_payment_customer',title:'F&B Payment & Customer Analysis'},
+    fnbDailySalesSection:{key:'fnb_daily_sales',title:'F&B Daily Sales Summary'},
+    fnbDailyClosingSection:{key:'fnb_daily_closing',title:'F&B Daily Closing & Reconciliation'},
+    fnbCashierShiftSection:{key:'fnb_cashier_shift',title:'F&B Cashier Shift & Accountability',shift:true}
+  });
+  const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const content=cell=>String(cell.innerText??cell.textContent??'').trim();
+  function tableHTML(table){
+    const first=Array.from(table.tHead?.rows?.[0]?.cells||[]);
+    const retained=new Set(first.map((cell,i)=>content(cell).toLowerCase()==='action'?-1:i).filter(i=>i>=0));
+    if(!first.length||!retained.size)return null;
+    function rows(group,head=false){
+      return Array.from(group?.rows||[],row=>{
+        let position=0;
+        const parts=Array.from(row.cells,cell=>{
+          const span=Math.max(1,Number(cell.colSpan)||1);
+          let kept=0;
+          for(let i=position;i<position+span;i++)if(retained.has(i))kept++;
+          position+=span;
+          if(!kept)return '';
+          const tag=head||cell.tagName==='TH'?'th':'td';
+          const align=cell.style?.textAlign==='right'?' class="num"':'';
+          return '<'+tag+(kept>1?' colspan="'+kept+'"':'')+align+'>'+esc(content(cell))+'</'+tag+'>';
+        }).join('');
+        return parts?'<tr>'+parts+'</tr>':'';
+      }).join('');
+    }
+    return {count:retained.size,html:'<table><thead>'+rows(table.tHead,true)+'</thead><tbody>'+Array.from(table.tBodies||[],b=>rows(b)).join('')+'</tbody>'+(table.tFoot?'<tfoot>'+rows(table.tFoot)+'</tfoot>':'')+'</table>'};
+  }
+  window.signaturePrintFNBReport=function(sectionId){
+    if(!Object.prototype.hasOwnProperty.call(reports,sectionId))return false;
+    const report=reports[sectionId];
+    if(!canAccessPage('reports')||!canAccessReport(report.key)||!canDo('reports.print')||(report.shift&&!hasActionPermission('pos.shift_summary'))){
+      alert('Access denied. Report permission is required.');return false;
+    }
+    const property=getProperty();
+    if(!currentPropertyId||!property){alert('Select a property before printing.');return false;}
+    const section=document.getElementById(sectionId),table=section?.querySelector('table');
+    if(!table||section.style.display==='none'){alert('Open the report before printing.');return false;}
+    const data=tableHTML(table);
+    if(!data){alert('No report table is available to print.');return false;}
+    const name=property.property||property.name||property.hotelName||property.propertyName||'Selected property';
+    const date=document.getElementById('reportDate')?.value||localDateString();
+    const outlet=report.filter?document.getElementById(report.filter)?.selectedOptions?.[0]?.textContent?.trim():'';
+    const heading='<h1>'+esc(name)+'</h1><h2>'+esc(report.title)+'</h2><p class="meta">Business date: '+esc(date)+(outlet?' &nbsp; | &nbsp; Outlet: '+esc(outlet):'')+'</p>';
+    const size=data.count>9?'10px':'12px';
+    const orientation=data.count>8?'landscape':'portrait';
+    const html='<!doctype html><html><head><meta charset="utf-8"><title>'+esc(report.title+' — '+name+' — '+date)+'</title><style>@page{size:A4 '+orientation+';margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#14242b;font-size:'+size+';margin:0}h1{font-size:21px;margin:0 0 5px;overflow-wrap:anywhere}h2{font-size:15px;margin:0 0 8px;font-weight:600}.meta{font-size:11px;color:#46555e;margin:0 0 14px;border-bottom:2px solid #40545d;padding-bottom:9px}table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #bfc9ce;padding:5px 4px;vertical-align:top;text-align:left;overflow-wrap:anywhere;white-space:pre-line}th{background:#e9eff2;font-weight:bold}thead{display:table-header-group}tfoot{display:table-row-group;font-weight:bold}tr{break-inside:avoid;page-break-inside:avoid}.num{text-align:right}footer{font-size:10px;margin-top:12px;color:#46555e;border-top:1px solid #c3cdd1;padding-top:7px}</style></head><body>'+heading+data.html+'<footer>Signature PMS &amp; POS | Report as displayed on screen</footer></body></html>';
+    const w=window.open('','_blank','width=1100,height=760');
+    if(!w){alert('Allow pop-ups to print this report.');return false;}
+    try{
+      w.document.open();w.document.write(html);w.document.close();
+      setTimeout(()=>{try{if(!w.closed){w.focus();w.print();}}catch(e){console.warn('Report print dialog unavailable',e);}},300);
+      return true;
+    }catch(e){try{w.close();}catch(_){}alert('Could not open report print preview.');return false;}
+  };
+})();
+</script>
+<style id="fix98-service-style">
+#sigSvc98Panel[hidden]{display:none!important;}
+#pos.sig-svc98-mode .pos-workspace,#pos.sig-svc98-mode .pos-invoices-section{display:none!important;}
+#pos.sig-svc98-mode #sigSvc98Panel:not([hidden]){display:block!important;margin-top:10px;}
+#sigSvc98Panel .sig-svc98-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr);gap:18px}
+#sigSvc98Panel .sig-svc98-items{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px}
+#sigSvc98Panel .sig-svc98-items button{display:flex;flex-direction:column;align-items:flex-start;white-space:normal;text-align:left;min-height:68px;gap:6px;padding:12px}
+#sigSvc98Panel .sig-svc98-bill{border:1px solid #d7e2db;border-radius:10px;padding:13px}
+#sigSvc98Panel .sig-svc98-bill input,#sigSvc98Panel .sig-svc98-bill select{width:100%;margin:5px 0 12px}
+#sigSvc98Panel .sig-svc98-line{display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 0;border-bottom:1px solid #e5e7eb}
+#sigSvc98Panel .sig-svc98-line span{flex:1;min-width:0}
+#sigSvc98Panel .sig-svc98-line small{display:block;color:#64748b}
+@media(max-width:760px){#sigSvc98Panel .sig-svc98-grid{grid-template-columns:1fr}}
+</style>
+<script id="fix98-service-outlets">
+/* FIX98 — opt-in additional service outlets. Reuses POS sale/payment cloud rows.
+   No new SQL, no table, KOT/BOT, inventory movement, or journal on checkout.
+   Standard Daily Revenue/Payment posting recognises saved LKR snapshots. */
+(function(){
+'use strict';
+const types=['Laundry','Transport','Other Services'];
+const $=id=>document.getElementById(id);
+const esc=v=>escapeHtml(String(v??''));
+const money=v=>signatureFNBBillMoney(v);
+let scope='',cart=[],busy=false,customer='',tender='Cash',cashInput='',from='',to='';
+let blocked=false, uncertain=new Map();
+const property=()=>String(currentPropertyId||'');
+const current=()=>getCurrentPOSOutlet();
+const can=right=>!!currentUser&&canAccessPage('pos')&&hasActionPermission(right);
+const allowed=()=>can('pos.add_items')&&can('pos.settlement');
+const context=()=>{const o=current();return o&&signatureServiceOutletType(o.outletType)?{p:property(),o,key:property()+':'+o.id}:null;};
+const reset=()=>{cart=[];customer='';tender='Cash';cashInput='';};
+const normalReceipt=(s)=>String(s.propertyId||'')===property()&&signatureIsServiceSale(s);
+function calculate(items,rate,cfg){
+ if(!Number.isFinite(rate)||rate<=0)throw Error('Invalid property posting rate.');
+ if(!Array.isArray(items)||!items.length||items.length>100)throw Error('Add at least one service item (maximum 100).');
+ let subtotal=0;
+ const lines=items.map(i=>{
+  const qty=Number(i.qty),price=Number(i.price),unit=price*rate;
+  if(!i.id||!i.name||!Number.isSafeInteger(qty)||qty<1||qty>1000||!Number.isFinite(unit)||unit<=0)throw Error('Invalid service quantity or price.');
+  // Preserve existing menu FX conversion and round each line once, in LKR cents.
+  const amount=Math.round(unit*qty*100);
+  if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Invalid service line amount.');
+  subtotal+=amount;
+  return {...i,price:unit,qty,lineTotalLKR:amount/100};
+ });
+ const scRate=Number(cfg.serviceChargeRate||0), vatRate=Number(cfg.vatRate||0);
+ if(![scRate,vatRate].every(v=>Number.isFinite(v)&&v>=0&&v<=100))throw Error('Invalid tax setup.');
+ const service=cfg.serviceChargeEnabled?Math.round(subtotal*scRate/100):0;
+ const vat=cfg.vatEnabled?Math.round((subtotal+service)*vatRate/100):0;
+ const gross=subtotal+service+vat;
+ if(![subtotal,service,vat,gross].every(Number.isSafeInteger)||gross>99999999999)throw Error('Invalid bill total.');
+ return {lines,subtotal:subtotal/100,serviceCharge:service/100,tax:vat/100,total:gross/100,totalMinor:gross,serviceChargeRate:scRate,vatRate,taxApplied:true,serviceChargeEnabled:!!cfg.serviceChargeEnabled,vatEnabled:!!cfg.vatEnabled,calculationCurrency:'LKR',discount:0};
+}
+function allocation(method,gross,cash){
+ if(!Number.isSafeInteger(gross)||gross<=0)throw Error('Invalid bill amount.');
+ if(method==='Cash')return {cash:gross,card:0};
+ if(method==='Card')return {cash:0,card:gross};
+ if(method==='Split'){
+  const m=signatureFNBMoneyMinor(cash);
+  if(!Number.isSafeInteger(m)||m<=0||m>=gross)throw Error('Enter a cash amount between zero and the bill total.');
+  return {cash:m,card:gross-m};
+ }
+ throw Error('Choose a payment method.');
+}
+function currentItems(c){
+ return cart.map(i=>{
+  const item=c.o.posMenu.find(m=>String(m.id)===String(i.id)&&m.active!==false);
+  if(!item)throw Error('A selected service item is no longer active. Clear and reselect.');
+  const price=Number(item.priceLocal??item.price);
+  if(price!==i.price||String(item.name)!==i.name)throw Error('A service price or name changed. Clear and reselect.');
+  return {...i,category:String(item.category||c.o.outletType),outletId:c.o.id,outletName:c.o.name,outletType:c.o.outletType};
+ });
+}
+const getBill=c=>calculate(currentItems(c),Number(posRate()),signatureGetTaxConfig());
+function selectionChange(){
+ if(busy||blocked)return false;
+ if(cart.length&&!confirm('Discard this unpaid service order?'))return false;
+ reset();return true;
+}
+const selectBefore=window.selectPOSOutlet;
+window.selectPOSOutlet=function(id){
+ const prev=current(),next=getPOSOutlets().find(o=>String(o.id)===String(id));
+ const oldService=signatureServiceOutletType(prev?.outletType),newService=signatureServiceOutletType(next?.outletType);
+ if((oldService||newService)&&String(prev?.id)!==String(id)){
+  if(busy||blocked||activeFNBTableId||!selectionChange()){
+   if($('posOutlet'))$('posOutlet').value=String(prev?.id||'');
+   alert('Finish the active order or return to Tables before changing service outlets.');return false;
+  }
+ }
+ return selectBefore.apply(this,arguments);
+};
+window.signatureAddServiceOutlet98=async function(){
+ if(!fix47SettingsRequire('settings.outlets')||!settings||!property())return;
+ if(activeFNBTableId||busy||blocked||cart.length){alert('Finish the current order before adding an outlet.');return;}
+ const choice=prompt('Additional service outlet type:\n1 — Laundry\n2 — Transport\n3 — Other Services','1');
+ if(choice===null)return;
+ const type=types[Number(choice)-1];if(!type){alert('Choose 1, 2 or 3.');return;}
+ const name=prompt('Outlet name:',type);if(name===null||!name.trim())return;
+ if(name.trim().length>80||getPOSOutlets().some(o=>o.name.toLowerCase()===name.trim().toLowerCase())){alert('Use a unique outlet name (maximum 80 characters).');return;}
+ const p=property(),o={id:'outlet_svc98_'+crypto.randomUUID(),name:name.trim(),outletType:type,active:true,posMenu:[]};
+ const outlets=getPOSOutlets();settings.restaurants=[...outlets,o];
+ // Do not replace the restaurant's menu, print profile, or table configuration.
+ if(!await savePOSOutlets()){alert('Outlet saved locally, but cloud confirmation failed. Refresh this property before adding it again.');return;}
+ if(property()!==p)return;
+ renderAll();
+ selectPOSOutlet(o.id);
+ alert('Service outlet created. Add its items and LKR prices using Restaurant Menu Management → Add Menu Item.');
+};
+function render(){
+ const host=$('sigSvc98Panel'),pos=$('pos');if(!host||!pos)return;
+ const c=context();
+ pos.classList.toggle('sig-svc98-mode',!!c);
+ host.hidden=!c;
+ if(!c){if($('posOutlet')?.dataset.svc98Locked==='1'){$('posOutlet').disabled=false;delete $('posOutlet').dataset.svc98Locked;}if(scope&&!busy&&!blocked){reset();scope='';}return;}
+ if(scope!==c.key){
+  if(busy||blocked){host.innerHTML='<p>Service transaction in progress. Return to its original property and outlet.</p>';return;}
+  reset();scope=c.key;from=to=String(cashierBusinessDate()||localDateString()).slice(0,10);
+ }
+ let bill=null,error='';try{if(cart.length)bill=getBill(c);}catch(e){error=e.message;}
+ const available=c.o.posMenu.filter(i=>i.active!==false&&Number(i.priceLocal??i.price)>0);
+ const showReceipt=can('pos.request_bill');
+ const dates=normalReceiptRows(c);
+ const total=dates.filter(s=>!signatureServiceSaleIsVoided(s)).reduce((a,s)=>a+Number(s.total||0),0);
+ const serviceRows=new Map();
+ for(const s of dates.filter(s=>!signatureServiceSaleIsVoided(s)))for(const i of s.items||[]){
+  const k=String(i.id||i.name),r=serviceRows.get(k)||{name:i.name,qty:0,net:0};
+  r.qty+=Number(i.qty||0);r.net+=Number(i.lineTotalLKR||0);serviceRows.set(k,r);
+ }
+ const itemsReport=showReceipt&&canAccessPage('reports')&&canAccessReport('fnb_menu_item_sales')&&serviceRows.size?'<h4 style="margin-top:16px">Service item summary · selected dates</h4><div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Revenue before tax / service charge</th></tr></thead><tbody>'+[...serviceRows.values()].map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.qty+'</td><td>'+money(r.net)+'</td></tr>').join('')+'</tbody></table></div>':'';
+ const pending=uncertain.get(c.key)||'';
+ const disable=busy||blocked||!!pending;
+ if($('posOutlet')){if(disable){$('posOutlet').disabled=true;$('posOutlet').dataset.svc98Locked='1';}else if($('posOutlet').dataset.svc98Locked==='1'){$('posOutlet').disabled=false;delete $('posOutlet').dataset.svc98Locked;}}
+ host.innerHTML='<div class="section-header"><div><h3>'+esc(c.o.name)+'</h3><p style="margin:3px 0;color:#64748b">Select service items and settle directly. No table or kitchen/bar ticket is created.</p></div></div>'+
+ '<div class="sig-svc98-grid"><div><h4>Services</h4><div class="sig-svc98-items">'+(available.length?available.map((i,n)=>'<button type="button" class="btn btn-secondary" data-svc-add="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'><strong>'+esc(i.name)+'</strong><span>'+esc(posMoney(i.priceLocal??i.price))+'</span></button>').join(''):'<p>No priced items. Add items under Settings → Restaurant Menu Management.</p>')+'</div></div>'+
+ '<div class="sig-svc98-bill"><h4>Order / Bill</h4><label for="svc98Customer">Customer name (optional)</label><input id="svc98Customer" maxlength="100" value="'+esc(customer)+'" '+(disable?'disabled':'')+'>'+
+ (cart.length?cart.map((i,n)=>'<div class="sig-svc98-line"><span><strong>'+esc(i.name)+'</strong><small>'+esc(posMoney(i.price))+' each</small></span><button type="button" class="btn btn-secondary btn-small" data-svc-minus="'+n+'" '+(disable||!can('pos.edit_quantity')?'disabled':'')+'>−</button><b>'+i.qty+'</b><button type="button" class="btn btn-secondary btn-small" data-svc-plus="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'>+</button></div>').join(''):'<p>No items selected.</p>')+
+ (bill?'<div class="report-line"><span>Subtotal</span><strong>'+money(bill.subtotal)+'</strong></div><div class="report-line"><span>Service charge</span><strong>'+money(bill.serviceCharge)+'</strong></div><div class="report-line"><span>VAT</span><strong>'+money(bill.tax)+'</strong></div><div class="report-line"><strong>Total</strong><strong>'+money(bill.total)+'</strong></div>':'')+
+ '<label for="svc98Tender">Payment method</label><select id="svc98Tender" '+(disable?'disabled':'')+'>'+['Cash','Card','Split'].map(m=>'<option '+(m===tender?'selected':'')+'>'+m+'</option>').join('')+'</select>'+
+ (tender==='Split'?'<label for="svc98Cash">Cash amount (LKR)</label><input id="svc98Cash" type="number" min="0.01" step="0.01" value="'+esc(cashInput)+'" '+(disable?'disabled':'')+'><div id="svc98CardDue"></div>':'')+
+ '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn btn-secondary" id="svc98Clear" '+(!cart.length||disable||!can('pos.edit_quantity')?'disabled':'')+'>Clear</button><button type="button" class="btn btn-primary" id="svc98Pay" '+(!bill||error||disable||!allowed()?'disabled':'')+'>Pay &amp; Save Invoice</button></div>'+
+ (error?'<p role="alert" style="color:#b91c1c">'+esc(error)+'</p>':'')+
+ (pending?'<p role="alert">Invoice saved locally; cloud sync unconfirmed. Do not take payment again.</p><button class="btn btn-secondary" id="svc98Retry" '+(busy?'disabled':'')+'>Retry same invoice sync</button>':'')+
+ (blocked?'<p role="alert">Storage rollback uncertain. Stop and reconcile before any further payment.</p>':'')+'</div></div>'+
+ (showReceipt?'<div class="section-header" style="margin-top:20px"><h4>Service invoices</h4><strong>Non-voided total: '+money(total)+'</strong></div><div class="toolbar"><label>From <input id="svc98From" type="date" value="'+esc(from)+'"></label><label>To <input id="svc98To" type="date" value="'+esc(to)+'"></label></div><div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Business date</th><th>Customer</th><th>Method</th><th>Total (LKR)</th><th>Action</th></tr></thead><tbody>'+ (dates.length?dates.map((s,n)=>'<tr><td>'+esc(s.invoiceNo)+(signatureServiceSaleIsVoided(s)?' · VOIDED':'')+'</td><td>'+esc(s.businessDate)+'</td><td>'+esc(s.customerName||'Walk-In')+'</td><td>'+esc(s.paymentMethod)+'</td><td>'+money(s.total)+'</td><td><button class="btn btn-secondary btn-small" data-svc-view="'+n+'">View / PDF</button> '+(!signatureServiceSaleIsVoided(s)&&can('pos.settlement')?'<button class="btn btn-secondary btn-small" data-svc-sync="'+n+'" '+(disable?'disabled':'')+'>Sync</button> ':'')+(!signatureServiceSaleIsVoided(s)&&can('pos.void')&&can('pos.refund')?'<button class="btn btn-danger btn-small" data-svc-void="'+n+'">Void / Refund</button>':'')+'</td></tr>').join(''):'<tr><td colspan="6">No service invoices for this date range.</td></tr>')+'</tbody></table></div>':'')+
+ itemsReport+'<p style="color:#64748b;font-size:12px">Receipts use the browser print/PDF dialog. Revenue and payments follow the existing Daily Revenue and Daily Payments posting workflow.</p>';
+ host.querySelectorAll('[data-svc-add]').forEach(btn=>btn.onclick=()=>add(available[Number(btn.dataset.svcAdd)],c));
+ host.querySelectorAll('[data-svc-plus]').forEach(btn=>btn.onclick=()=>{if(!disable&&can('pos.add_items')){const i=cart[Number(btn.dataset.svcPlus)];if(i&&i.qty<1000)i.qty++;render();}});
+ host.querySelectorAll('[data-svc-minus]').forEach(btn=>btn.onclick=()=>{if(!disable&&(can('pos.edit_quantity'))){const n=Number(btn.dataset.svcMinus),i=cart[n];if(i&&--i.qty<=0)cart.splice(n,1);render();}});
+ if($('svc98Customer'))$('svc98Customer').oninput=e=>customer=e.target.value;
+ if($('svc98Tender'))$('svc98Tender').onchange=e=>{tender=e.target.value;cashInput='';render();};
+ const cardDue=()=>{try{if($('svc98CardDue')&&bill)$('svc98CardDue').textContent='Card: '+money(allocation('Split',bill.totalMinor,cashInput).card/100);}catch(e){if($('svc98CardDue'))$('svc98CardDue').textContent='Enter cash portion';}};
+ if($('svc98Cash')){$('svc98Cash').oninput=e=>{cashInput=e.target.value;cardDue();};cardDue();}
+ if($('svc98Clear'))$('svc98Clear').onclick=()=>{if(selectionChange())render();};
+ if($('svc98Pay'))$('svc98Pay').onclick=checkout;
+ if($('svc98Retry'))$('svc98Retry').onclick=()=>retry(c);
+ if($('svc98From'))$('svc98From').onchange=e=>{from=e.target.value;render();};
+ if($('svc98To'))$('svc98To').onchange=e=>{to=e.target.value;render();};
+ host.querySelectorAll('[data-svc-view]').forEach(btn=>btn.onclick=()=>viewPOSInvoice(dates[Number(btn.dataset.svcView)].id));
+ host.querySelectorAll('[data-svc-sync]').forEach(btn=>btn.onclick=()=>{const s=dates[Number(btn.dataset.svcSync)];if(busy||!normalReceipt(s)||!can('pos.settlement')||!confirm('Retry cloud sync for existing invoice '+s.invoiceNo+'? No new payment will be created.'))return;uncertain.set(c.key,s.id);retry(c);});
+ host.querySelectorAll('[data-svc-void]').forEach(btn=>btn.onclick=async()=>{await fnbVoidInvoice(dates[Number(btn.dataset.svcVoid)].id);render();});
+}
+function safeRender(){
+ try{render();return true;}catch(e){
+  console.warn('Service outlet display failed; saved records retained.',e);
+  return false;
+ }
+}
+function normalReceiptRows(c){
+ return (sales||[]).filter(s=>normalReceipt(s)&&String(s.outletId)===String(c.o.id)&&(!from||s.businessDate>=from)&&(!to||s.businessDate<=to)).slice().sort((a,b)=>String(b.dateTime||'').localeCompare(String(a.dateTime||''))||String(b.invoiceNo).localeCompare(String(a.invoiceNo)));
+}
+function add(i,c){
+ if(!i||busy||blocked||uncertain.has(c.key)||!can('pos.add_items')||context()?.key!==c.key)return;
+ const item=cart.find(x=>x.id===i.id);
+ if(item){if(item.qty<1000)item.qty++;}
+ else if(cart.length<100)cart.push({id:String(i.id),name:String(i.name),price:Number(i.priceLocal??i.price),qty:1});
+ render();
+}
+function records(c,bill,parts,method,date,shift){
+ const uid=crypto.randomUUID(),saleId='sale_svc98_'+uid;
+ const invoiceNo='SINV-'+date.slice(0,4)+'-'+Date.now()+'-'+uid.slice(0,8).toUpperCase();
+ const {lines,totalMinor,...taxBreakdown}=bill;
+ const sale={id:saleId,invoiceNo,propertyId:c.p,businessDate:date,date:localDateString(),dateTime:localDateTime(),cashier:currentUser.username,customerName:customer.trim()||'Walk-In',customerType:'Walk-In',reservationId:null,items:lines,subtotal:bill.subtotal,discount:0,taxBreakdown,total:bill.total,paymentMethod:method,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:Number(posRate()),billingModel:'table-lkr-v1',billingVersion:'FIX98',outletId:c.o.id,outletName:c.o.name,outletType:c.o.outletType,serviceOutlet98:true,status:'Paid',cogs:0};
+ if(method==='Split')sale.splitPayment={cashMinor:parts.cash,cardMinor:parts.card,totalMinor:bill.totalMinor,currency:'LKR',manualCardMachine:true};
+ const pays=[['Cash',parts.cash],['Card',parts.card]].filter(x=>x[1]>0).map(([m,n])=>({id:'p_'+uid+'_'+m.toLowerCase(),propertyId:c.p,saleId,invoiceNo,reference:invoiceNo,businessDate:date,date:localDateTime(),reservationId:null,guestName:sale.customerName,type:'Additional Service',method:m,amount:n/100,settlementAmountLKR:n/100,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,status:'Received',receivedBy:currentUser.username,cashier:currentUser.username,shiftId:shift.id,serviceOutlet98:true,...(method==='Split'?{splitTender:true,splitTenderPart:m}:{})}));
+ return {sale,pays};
+}
+function assertSyncable(c,id){
+ if(property()!==c.p||context()?.key!==c.key)throw Error('Return to the original property/outlet before syncing.');
+ const receipt=(sales||[]).find(s=>String(s.id)===String(id)&&String(s.propertyId)===c.p&&String(s.outletId)===String(c.o.id)&&signatureIsServiceSale(s));
+ if(!receipt||signatureServiceSaleIsVoided(receipt))throw Error('The original active service invoice could not be verified.');
+ const cash=receipt.paymentMethod==='Split'?Number(receipt.splitPayment?.cashMinor):receipt.paymentMethod==='Cash'?Math.round(Number(receipt.total)*100):0;
+ const card=receipt.paymentMethod==='Split'?Number(receipt.splitPayment?.cardMinor):receipt.paymentMethod==='Card'?Math.round(Number(receipt.total)*100):0;
+ const total=Math.round(Number(receipt.total)*100);
+ if(![cash,card,total].every(Number.isSafeInteger)||cash<0||card<0||total<=0||cash+card!==total)throw Error('Original payment allocation is invalid. Reconcile before syncing.');
+ const linked=(payments||[]).filter(p=>String(p.saleId||'')===String(id)&&String(p.propertyId)===c.p);
+ const expected=[['Cash',cash],['Card',card]].filter(x=>x[1]>0);
+ if(linked.length!==expected.length||new Set(linked.map(p=>String(p.id))).size!==linked.length||
+    !expected.every(([method,amount])=>linked.some(p=>p.method===method&&String(p.status||'').toLowerCase()==='received'&&Math.round(Number(p.settlementAmountLKR??p.amount)*100)===amount))){
+   throw Error('Original invoice/payment rows are incomplete or differ. Do not take payment again; reconcile first.');
+ }
+}
+async function retry(c){
+ if(busy||!uncertain.has(c.key)||context()?.key!==c.key)return;
+ busy=true;safeRender();
+ try{
+  const id=uncertain.get(c.key);
+  assertSyncable(c,id);
+  if(await window.signatureFnbTransactionCloud?.publishForSale(id)){uncertain.delete(c.key);alert('Saved invoice synchronized.');}
+  else alert('Cloud confirmation is still pending. Do not retake payment.');
+ }catch(e){alert('Cloud confirmation is still pending. '+e.message);}
+ finally{busy=false;safeRender();}
+}
+async function checkout(){
+ const c=context();if(!c||busy||blocked||uncertain.has(c.key)||!allowed())return;
+ const method=tender;
+ if((method==='Cash'||method==='Split')&&!can('pos.cash')||(method==='Card'||method==='Split')&&!can('pos.card')){alert('Payment method not assigned.');return;}
+ let review,parts,shift,date;
+ try{
+  date=String(cashierBusinessDate()).slice(0,10);shift=currentCashierShift();
+  if(!shift||cashierClosingForBusinessDate())throw Error('Open a cashier shift for the current business date first.');
+  if(!window.signatureFix80Storage||typeof window.signatureFnbTransactionCloud?.publishForSale!=='function')throw Error('Required invoice sync is unavailable. Refresh before collecting payment.');
+  review=getBill(c);parts=allocation(method,review.totalMinor,cashInput);
+  if(!confirm(c.o.name+' — '+money(review.total)+'\nCash: '+money(parts.cash/100)+'\nCard: '+money(parts.card/100)+'\nConfirm payment already received and save invoice?'))return;
+ }catch(e){alert(e.message);return;}
+ if(context()?.key!==c.key||property()!==c.p)return;
+ busy=true;
+ const before={sales:sales.slice(),payments:payments.slice()};
+ let saved=false,created;
+ try{
+  created=records(c,review,parts,method,date,shift);
+  sales.push(created.sale);payments.push(...created.pays);
+  const merged=(key,rows)=>JSON.stringify(readArray(key).filter(x=>String(x?.propertyId??'')!==c.p).concat(rows.filter(x=>String(x.propertyId||'')===c.p)));
+  // Same rollback-safe browser transaction mechanism as FIX95 table settlement.
+  window.signatureFix80Storage.commit([[STORAGE.sales,merged(STORAGE.sales,sales)],[STORAGE.payments,merged(STORAGE.payments,payments)]]);
+  saved=true;reset();uncertain.set(c.key,created.sale.id);safeRender();
+  try{logAudit('POS_SERVICE_OUTLET_SALE',created.sale.id,created.sale.invoiceNo+' — '+c.o.name,c.p);}catch(e){}
+  let ok=false;try{assertSyncable(c,created.sale.id);ok=await window.signatureFnbTransactionCloud.publishForSale(created.sale.id);}catch(e){console.warn('Service invoice cloud confirmation pending:',e);}
+  if(ok)uncertain.delete(c.key);
+  if(property()===c.p)alert('Invoice '+created.sale.invoiceNo+' saved. '+(ok?'Cloud confirmed.':'Cloud sync pending — do not take payment again. Use Retry same invoice sync.'));
+ }catch(e){
+  if(!saved){sales.splice(0,sales.length,...before.sales);payments.splice(0,payments.length,...before.payments);if(e.fix80Restored===false)blocked=true;alert('Invoice not confirmed. Check payment and storage before retrying. '+e.message);}
+  else alert('Invoice saved locally; do not take payment again. '+e.message);
+ }finally{busy=false;try{if(property()===c.p)renderAll();}catch(e){}safeRender();}
+}
+const priorRender=window.renderPOS;
+window.renderPOS=function(){const result=priorRender.apply(this,arguments);safeRender();return result;};
+// Preserve the invoice list's normal restaurant flow, while suppressing BOT entirely for service sales.
+const prevPrint=window.printPOSInvoice;
+window.printPOSInvoice=function(id){
+ const s=(sales||[]).find(x=>String(x.id)===String(id));
+ if(signatureIsServiceSale(s)){if(!normalReceipt(s)||!can('pos.request_bill'))return false;return viewPOSInvoice(id);}
+ return prevPrint.apply(this,arguments);
+};
+const prevVoid=window.fnbVoidInvoice;
+const voidFlights=new Set();
+window.fnbVoidInvoice=async function(id){
+ const s=(sales||[]).find(x=>String(x.id)===String(id));
+ if(!signatureIsServiceSale(s))return prevVoid.apply(this,arguments);
+ if(!normalReceipt(s)||busy||blocked||uncertain.has(property()+':'+s.outletId)||voidFlights.has(id))return;
+ if(s.businessDate!==String(cashierBusinessDate()).slice(0,10)||cashierClosingForBusinessDate()||!currentCashierShift()){
+  alert('Service reversal requires its original open business date and a current cashier shift. Closed-date corrections require accounting review.');return;
+ }
+ voidFlights.add(id);try{return await prevVoid.apply(this,arguments);}finally{voidFlights.delete(id);}
+};
+window.signatureServiceOutlet98={calculate,allocation,render,records};
 })();
 
 </script>
