@@ -2284,7 +2284,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div>
 <h3>Property Management</h3>
 <div style="font-size:12px;color:#6b7280;margin-top:4px">
-                    Commercial Hotel Edition · Version <span data-pms-version>2.1.494-FIX99</span>
+                    Commercial Hotel Edition · Version <span data-pms-version>2.1.498-FIX103</span>
                 </div>
 </div>
 <div class="toolbar">
@@ -2347,7 +2347,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 </div>
 </div>
 <div style="margin-top:12px;padding:12px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;font-size:12px;color:#4b5563">
-<strong>Signature PMS Hotel Edition v<span data-pms-version>2.1.494-FIX99</span></strong><br/>
+<strong>Signature PMS Hotel Edition v<span data-pms-version>2.1.498-FIX103</span></strong><br/>
         Licensed for operational use by the configured property. Keep your license key and regular backups secure.
         Support and future software updates are provided according to your commercial agreement with Signature Hospitality.
     </div>
@@ -2502,7 +2502,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 </div>
 </section></div>
 <footer>
-    Signature PMS &amp; POS — Hotel Edition · Version <span data-pms-version>2.1.494-FIX99</span> · © Signature Hospitality
+    Signature PMS &amp; POS — Hotel Edition · Version <span data-pms-version>2.1.498-FIX103</span> · © Signature Hospitality
 </footer>
 </main>
 <!-- =========================================================
@@ -3444,7 +3444,7 @@ const MASTER_PROPERTY_NEUTRAL=true;
 
 const APP_NAME="Signature PMS";
 const APP_EDITION="Hotel Edition";
-const APP_VERSION="2.1.494-FIX99";
+const APP_VERSION="2.1.498-FIX103";
 document.querySelectorAll('[data-pms-version]').forEach(el=>{el.textContent=APP_VERSION;});
 
 let properties=[];
@@ -23687,6 +23687,12 @@ async function hydrateSupabaseReservations(){
         localRefunds.forEach(x=>cloudPaymentMap.set(String(x.id),x));
         localFolios.filter(x=>x?.reservationId).forEach(x=>{
             const cloud=cloudFolioMap.get(String(x.id));
+            // FIX102: accept the cloud date amendment for the same group's
+            // plain (no ancillary charges) cached folio. Never suppress local
+            // charge-bearing folios or change any non-amended booking merge.
+            const cloudDateOwner=cloud?.groupDateRevision&&cloudReservations.find(r=>String(r.id)===String(x.reservationId)&&r.groupDateAmendment?.id===cloud.groupDateRevision&&r.__cloudFolio?.id===cloud.id);
+            const plainDateFolio=f=>!!f&&['restaurant','extras','discounts','taxes','serviceCharges'].every(k=>Number(f[k]??0)===0)&&['extraItems','experienceItems','manualCharges'].every(k=>f[k]==null||(Array.isArray(f[k])&&f[k].length===0));
+            if(cloudDateOwner&&x.groupDateRevision!==cloud.groupDateRevision&&plainDateFolio(x)&&plainDateFolio(cloud))return;
             if(!cloud || Number(x.total||0)!==Number(cloud.total||0))cloudFolioMap.set(String(x.id),x);
         });
 
@@ -33441,7 +33447,7 @@ w.saveReservation=function(){
  let q;try{q=singleNet();}catch(e){$('reservationError').textContent=e.message;return;}
  const existing=edited();
  if(existing&&isGroup(existing)){
-  $('reservationError').textContent='Group room details are protected. Cancel/rebook the room or use its existing folio/check-in workflow.';return;
+  $('reservationError').textContent='Group room details are protected. Use Edit Group Dates to amend an unpaid upcoming group.';return;
  }
  if(!q)return oldSave.apply(this,arguments);
  const err=$('reservationError'),a=selectedAgent(),bookingType=$('bookingType').value;
@@ -33651,30 +33657,97 @@ w.signatureGroupAggregateAR=function(rows){
  }
  return standalone;
 };
+/* FIX103 — read-only consolidated group agent print preview.
+   Uses the saved folio routing and original contract amounts, not the gross
+   Guest Folio balance. An embedded preview avoids relying on popup onload.
+   No reservation, stock, payment, GL, POS, or cloud writes. */
+function groupAgentDocument(members,tot,done){
+ const group=members[0].groupBooking,direct=group.agentPaymentMode==='direct_bill';
+ const title=direct&&done?'Consolidated Travel Agent Invoice':direct?'Group Agent Folio — Draft':'Group Agent Folio Statement';
+ const hotel=(typeof getProperty==='function'?getProperty():null)||{};
+ const hotelName=String(settings?.propertyName||(typeof settings?.property==='string'?settings.property:settings?.property?.name)||hotel.name||'Hotel');
+ const ref=direct&&done?groupInvoiceNumber(group):group.number;
+ const date=x=>{const m=String(x||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?m[3]+'/'+m[2]+'/'+m[1]:String(x||'—');};
+ const cash=(currency,n)=>esc(currency)+' '+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const currencyTotals={};
+ for(const p of tot.parts){
+  const r=p.r,cur=String(r.currency||'LKR').toUpperCase();
+  if(!['USD','LKR'].includes(cur)||!Number.isFinite(Number(r.total))||!Number.isFinite(Number(r.rate))||!Number.isFinite(Number(r.nights))||!Number.isFinite(p.total)||!Number.isFinite(p.paid)||!Number.isFinite(p.balance))throw Error('Invalid stored amount for '+r.bookingNo+'. Refresh the reservations.');
+  currencyTotals[cur]=(currencyTotals[cur]||0)+cents(r.total);
+ }
+ if(![tot.total,tot.paid,tot.balance].every(Number.isFinite))throw Error('Invalid group folio balance. Refresh the reservations.');
+ const accommodation=Object.entries(currencyTotals).map(([cur,v])=>cash(cur,fromC(v))).join(' + ')||'—';
+ const allNet=tot.parts.length>0&&tot.parts.every(p=>p.r.agentPricingSnapshot?.mode==='contract_net');
+ const rows=tot.parts.map(p=>{const r=p.r,cur=String(r.currency||'LKR').toUpperCase();return '<tr><td><strong>'+esc(r.bookingNo)+'</strong><br>Room '+esc(r.roomName||r.roomId)+'</td><td>'+esc(r.guestName||'—')+'</td><td>'+esc(date(r.checkIn))+'<br>'+esc(date(r.checkOut))+'</td><td class="right">'+esc(r.nights)+'</td><td class="right">'+cash(cur,r.rate)+'</td><td class="right">'+cash(cur,r.total)+'</td><td class="right">'+displayLKR(p.total)+'</td><td class="right">'+displayLKR(p.paid)+'</td><td class="right">'+displayLKR(p.balance)+'</td></tr>';}).join('');
+ const statusNote=direct&&done?'Consolidated issued agent invoice.':direct?'Draft statement for an upcoming or in-house group; not a final invoice.':'Agent statement only; not a direct-bill invoice. Guest-paid accommodation is not an agent receivable.';
+ const extra='<p class="note">'+esc(statusNote)+' '+(allNet?'Contract net nightly rates; additional commission: 0%. ':'')+'Agent charges, paid amounts and balances are in LKR at the existing folio accounting basis. Accommodation is the gross booked room amount in its original currency, not necessarily the agent balance due. Guest extras are settled on the separate room folios.</p>';
+ const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><title>'+esc(title)+' '+esc(ref)+'</title><style>'+
+ '*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#18251f;margin:0;padding:22px;background:white;font-size:12px}h1{font-size:21px;margin:6px 0}h2{font-size:17px;margin:0 0 5px}.head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #223a2e;padding-bottom:14px;margin-bottom:15px}.muted{color:#54635c;font-size:11px}.ref{text-align:right}.info{display:grid;grid-template-columns:1fr 1fr;gap:7px 20px;margin:12px 0}.info strong{font-weight:600}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:13px 0;font-size:11px}th,td{padding:8px 5px;border-bottom:1px solid #d7dfda;text-align:left;vertical-align:top}th{background:#edf1ee}th.right,td.right{text-align:right}td.right{white-space:nowrap}tfoot td{font-weight:bold;background:#f1f5f2}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:17px}.summary div{border:1px solid #d7dfda;padding:10px;border-radius:6px}.summary b{display:block;font-size:14px;margin-top:5px}.note{color:#52615a;line-height:1.5;font-size:10px}.signatures{display:flex;justify-content:space-between;margin-top:34px}.signatures div{width:36%;border-top:1px solid #6c7870;text-align:center;padding-top:5px;font-size:10px}@page{size:A4 landscape;margin:12mm}@media print{body{padding:0;font-size:10pt}.table-wrap{overflow:visible}table{font-size:9pt}th,td{padding:5px 4px}tr{break-inside:avoid}thead{display:table-header-group}.summary,.signatures{break-inside:avoid}.no-print{display:none}}'+
+ '</style></head><body><div class="head"><div><h2>'+esc(hotelName)+'</h2><h1>'+esc(title)+'</h1><span class="muted">Travel agent: '+esc(group.agentName||members[0].travelAgentName||'Travel Agent')+'</span></div><div class="ref"><span class="muted">Reference</span><h2>'+esc(ref)+'</h2><span class="muted">Prepared: '+esc(new Date().toLocaleDateString('en-GB'))+'</span></div></div><div class="info"><div>Group: <strong>'+esc(group.number)+'</strong></div><div>Voucher: <strong>'+esc(group.voucher||'—')+'</strong></div><div>Lead guest: <strong>'+esc(group.leadGuest||members[0].guestName||'—')+'</strong></div><div>Rooms: <strong>'+tot.parts.length+'</strong>'+(direct&&done?' &nbsp; Due: <strong>'+esc(groupDue(members)||'—')+'</strong>':'')+'</div></div><div class="table-wrap"><table><thead><tr><th>Booking / Room</th><th>Guest</th><th>Arrival / Departure</th><th class="right">Nights</th><th class="right">Nightly rate</th><th class="right">Accommodation</th><th class="right">Agent charges</th><th class="right">Paid</th><th class="right">Balance</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan="5">Total</td><td class="right">'+accommodation+'</td><td class="right">'+displayLKR(tot.total)+'</td><td class="right">'+displayLKR(tot.paid)+'</td><td class="right">'+displayLKR(tot.balance)+'</td></tr></tfoot></table></div><div class="summary"><div>Accommodation total<b>'+accommodation+'</b></div><div>Agent payments received<b>'+displayLKR(tot.paid)+'</b></div><div>Agent balance due<b>'+displayLKR(tot.balance)+'</b></div></div>'+extra+'<div class="signatures"><div>Prepared by</div><div>Authorized signature</div></div></body></html>';
+ return {title,html};
+}
+function groupAgentPreview(doc){
+ // An in-app frame also works when browser popups are blocked. No automatic
+ // print-on-load; the PDF dialog is opened by an explicit second user click.
+ let el=$('signatureGroupAgentPrintPreview');
+ if(!el){el=document.createElement('div');el.id='signatureGroupAgentPrintPreview';el.className='modal';el.style.zIndex='100020';document.body.appendChild(el);}
+ el.innerHTML='<div class="modal-box" style="width:min(96vw,1250px);max-width:1250px;max-height:94vh;display:flex;flex-direction:column;gap:10px"><div class="modal-header"><h3 id="sgAgentPreviewTitle"></h3><button class="close-btn" type="button" id="sgAgentPreviewClose" aria-label="Close preview">×</button></div><div class="toolbar" style="justify-content:flex-end"><button type="button" class="btn btn-secondary" id="sgAgentPreviewTab">Open in new tab</button><button type="button" class="btn btn-primary" id="sgAgentPreviewPrint" disabled>Print / Save PDF</button></div><p id="sgAgentPreviewError" role="status" style="color:#b91c1c;margin:0"></p><iframe id="sgAgentPreviewFrame" title="Group agent folio print preview" style="background:white;border:1px solid #dbe3dd;border-radius:8px;width:100%;height:70vh;min-height:240px"></iframe></div>';
+ $('sgAgentPreviewTitle').textContent=doc.title;
+ const frame=$('sgAgentPreviewFrame'),print=$('sgAgentPreviewPrint'),error=$('sgAgentPreviewError');
+ const openTab=()=>{
+  let tab;
+  try{
+   tab=w.open('','_blank','width=1100,height=800');
+   if(!tab)throw Error('Pop-up blocked; use Print / Save PDF in this preview, or allow pop-ups.');
+   tab.document.open();tab.document.write(doc.html);tab.document.close();
+   const button=tab.document.createElement('button');
+   button.className='no-print';button.type='button';button.textContent='Print / Save PDF';button.style.cssText='display:block;margin:0 0 12px auto;padding:9px 16px;cursor:pointer';
+   button.addEventListener('click',()=>{tab.focus();tab.print();});
+   tab.document.body.prepend(button);tab.focus();
+   error.textContent='';return true;
+  }catch(e){if(tab)try{tab.close();}catch(_){}error.textContent=e?.message||'Could not open print tab. Please use the preview.';return false;}
+ };
+ frame.onload=()=>{print.disabled=false;};
+ frame.srcdoc=doc.html;
+ $('sgAgentPreviewTab').onclick=openTab;
+ print.onclick=()=>{
+  try{
+   if(!frame.contentWindow||typeof frame.contentWindow.print!=='function')throw Error('Print frame unavailable.');
+   frame.contentWindow.focus();frame.contentWindow.print();error.textContent='';
+  }catch(e){error.textContent='Embedded printing could not start. Use Open in new tab and print from there.';}
+ };
+ $('sgAgentPreviewClose').onclick=()=>{el.classList.remove('show');frame.onload=null;frame.srcdoc='';};
+ el.classList.add('show');
+ return el;
+}
 function groupPrint(id){
- if(!hasActionPermission('reservations.view_guests')&&!hasModuleAction('accounting.travel_agents')&&!hasActionPermission('reservations.group'))return alert('Group access is not assigned.');
- const members=groupMemberRows(id);if(!members.length)return alert('Group not found for this property.');
- const g=members[0].groupBooking,tot=groupTotals(members),done=groupComplete(members);
- if(members.length!==Number(g.roomCount)||members.some(r=>String(r.groupBooking.agentId)!==String(g.agentId)||String(r.groupBooking.number)!==String(g.number)))return alert('Group roster is incomplete or inconsistent. Refresh reservations before printing.');
- if(!g.agentId)return alert('This group is direct; use individual guest folios.');
- if(members.some(r=>['cancelled','no-show'].includes(canonicalStatus(r.status))&&(r.agentInvoice||payments.some(p=>p.reservationId===r.id&&paymentIsReceived(p)))))return alert('Cancelled/no-show room has financial activity. Reconcile before consolidating.');
- if(g.agentPaymentMode==='direct_bill'&&done&&members.some(r=>canonicalStatus(r.status)==='checked-out'&&w.signatureGetDualFolioPreview(r).agent>0&&!r.agentInvoice?.invoiceNo))return alert('One of the room invoices is missing. Reconcile the folio before printing a final invoice.');
- if(tot.parts.some(x=>x.unallocated>0))return alert('Group has unallocated payments. Reconcile those payments before printing an agent invoice.');
- const direct=g.agentPaymentMode==='direct_bill',title=direct&&done?'Consolidated Travel Agent Invoice':direct?'Group Agent Folio — Draft':'Group Agent Folio Statement';
- const allNet=tot.parts.length>0&&tot.parts.every(x=>x.r.agentPricingSnapshot?.mode==='contract_net'&&x.r.agentPricingSnapshot.currency===g.currency);
- reportShell(title,'<h2>'+esc(title)+'</h2><p><strong>'+esc(direct&&done?groupInvoiceNumber(g):g.number)+'</strong> · '+esc(g.agentName||'Direct booking')+' · Voucher '+esc(g.voucher||'—')+'</p><p>Group '+esc(g.number)+' · Lead guest '+esc(g.leadGuest||'')+(direct&&done?' · Due '+esc(groupDue(members)):'')+'</p><table><thead><tr><th>Reservation</th><th>Room / Guest</th><th>Nights</th><th>Nightly hotel rate</th><th>Agent allocation (LKR)</th><th>Paid (LKR)</th><th>Balance (LKR)</th></tr></thead><tbody>'+tot.parts.map(x=>'<tr><td>'+esc(x.r.bookingNo)+'</td><td>'+esc(x.r.roomName||x.r.roomId)+' / '+esc(x.r.guestName)+'</td><td>'+esc(x.r.nights)+'</td><td>'+esc(x.r.currency)+' '+Number(x.r.rate).toFixed(2)+'</td><td>'+displayLKR(x.total)+'</td><td>'+displayLKR(x.paid)+'</td><td>'+displayLKR(x.balance)+'</td></tr>').join('')+'</tbody><tfoot><tr><td colspan="4"><strong>Total</strong></td><td>'+displayLKR(tot.total)+'</td><td>'+displayLKR(tot.paid)+'</td><td>'+displayLKR(tot.balance)+'</td></tr></tfoot></table>'+(allNet?'<p>Contract accommodation total: '+esc(g.currency)+' '+tot.parts.reduce((s,x)=>s+Number(x.r.total),0).toFixed(2)+' · Additional commission: 0%. Accounting balances shown in LKR at captured exchange rates.</p>':'')+'<p>Guest extras are settled on the separate room folios. No duplicate revenue posting is created by this consolidated document.</p>');
+ try{
+  if(!hasActionPermission('reservations.view_guests')&&!hasModuleAction('accounting.travel_agents')&&!hasActionPermission('reservations.group'))return alert('Group access is not assigned.');
+  const members=groupMemberRows(id);if(!members.length)return alert('Group not found for this property.');
+  const g=members[0].groupBooking,done=groupComplete(members);
+  if(members.length!==Number(g.roomCount)||new Set(members.map(r=>r.groupBooking.roomIndex)).size!==members.length||members.some(r=>String(r.groupBooking.agentId)!==String(g.agentId)||String(r.groupBooking.number)!==String(g.number)))return alert('Group roster is incomplete or inconsistent. Refresh reservations before printing.');
+  if(!g.agentId)return alert('This group is direct; use individual guest folios.');
+  if(members.some(r=>['cancelled','no-show'].includes(canonicalStatus(r.status))&&(r.agentInvoice||payments.some(p=>p.reservationId===r.id&&paymentIsReceived(p)))))return alert('Cancelled/no-show room has financial activity. Reconcile before consolidating.');
+  if(g.agentPaymentMode==='direct_bill'&&done&&members.some(r=>canonicalStatus(r.status)==='checked-out'&&w.signatureGetDualFolioPreview(r).agent>0&&!r.agentInvoice?.invoiceNo))return alert('One of the room invoices is missing. Reconcile the folio before printing a final invoice.');
+  const tot=groupTotals(members);
+  if(tot.parts.some(x=>x.unallocated>0))return alert('Group has unallocated payments. Reconcile those payments before printing an agent invoice.');
+  if(!tot.parts.length)return alert('No active group room folios to print.');
+  return groupAgentPreview(groupAgentDocument(members,tot,done));
+ }catch(e){console.warn('Group Agent Folio preview failed:',e);alert('Agent Folio preview could not open: '+(e?.message||String(e)));return null;}
 }
 w.signaturePrintGroupInvoice=groupPrint;
 const priorPrintAgent=w.printAgentFolio;
-w.printAgentFolio=function(id){const r=reservations.find(x=>String(x.id)===String(id));if(isGroup(r))return groupPrint(groupId(r));return priorPrintAgent.apply(this,arguments);};
+w.printAgentFolio=function(id){const r=reservations.find(x=>String(x.id)===String(id));if(isGroup(r)){if(!inProperty(r))return alert('Select the reservation property before printing.');return groupPrint(groupId(r));}return priorPrintAgent.apply(this,arguments);};
 async function editGroupGuest(id){
  const r=reservations.find(x=>inProperty(x)&&String(x.id)===String(id));
  if(!r||!isGroup(r)||!requireActionPermission('reservations.edit'))return;
  if(!['reserved','confirmed'].includes(canonicalStatus(r.status)))return alert('Only upcoming group room guest details can be edited.');
  const p=String(currentPropertyId),rid=String(r.id);
  let el=$('signatureGroupGuestEdit');if(!el){el=document.createElement('div');el.className='modal';el.id='signatureGroupGuestEdit';document.body.appendChild(el);}
- el.innerHTML='<div class="modal-box"><div class="modal-header"><h3>Edit Group Room Guest Details</h3><button class="close-btn" id="sgEditClose">×</button></div><p>'+esc(r.bookingNo)+' · '+esc(r.roomName||r.roomId)+'</p><div class="form-grid">'+[['guestName','Guest name','text'],['phone','Phone','text'],['email','Email','email'],['passportOrNationalId','Passport / NIC','text'],['dateOfBirth','Date of birth','date']].map(([k,label,type])=>'<div class="form-group"><label>'+label+'</label><input type="'+type+'" data-g-edit="'+k+'" value="'+esc(r[k]||'')+'"></div>').join('')+'</div><p id="sgEditError" style="color:#b91c1c"></p><button class="btn btn-primary" id="sgEditSave">Save guest details</button></div>';
+ el.innerHTML='<div class="modal-box"><div class="modal-header"><h3>Edit Group Room Guest Details</h3><button class="close-btn" id="sgEditClose">×</button></div><p>'+esc(r.bookingNo)+' · '+esc(r.roomName||r.roomId)+'</p><div class="form-grid">'+[['guestName','Guest name','text'],['phone','Phone','text'],['email','Email','email'],['passportOrNationalId','Passport / NIC','text'],['dateOfBirth','Date of birth','date']].map(([k,label,type])=>'<div class="form-group"><label>'+label+'</label><input type="'+type+'" data-g-edit="'+k+'" value="'+esc(r[k]||'')+'"></div>').join('')+'</div><p id="sgEditError" style="color:#b91c1c"></p><button class="btn btn-primary" id="sgEditSave">Save guest details</button> <button class="btn btn-secondary" id="sgEditDates">Edit Group Dates</button></div>';
  el.classList.add('show');$('sgEditClose').onclick=()=>el.classList.remove('show');
+ $('sgEditDates').hidden=!hasActionPermission('reservations.group');
+ $('sgEditDates').onclick=()=>{if($('sgEditSave').disabled)return;gdOpen(groupId(r));if($('signatureGroupDates')?.classList.contains('show'))el.classList.remove('show');};
  $('sgEditSave').onclick=async()=>{
    const btn=$('sgEditSave');if(btn.disabled)return;btn.disabled=true;
    try{
@@ -33698,17 +33771,239 @@ async function editGroupGuest(id){
  };
 }
 w.signatureEditGroupGuest=editGroupGuest;
+/* FIX102: date-only amendment of an existing, unpaid, upcoming group.
+ * No insert/delete, no changes to POS or payment APIs. Version-checked PATCH
+ * per room, verified group read, conditional compensation on interrupted save.
+ * No SQL migration; concurrent cross-device reservations still require a
+ * quiet editing window (there is no server-side multi-room transaction RPC).
+ */
+let groupDateState=null, groupDateBusy=false;
+const gdId=x=>String(x??'');
+const gdActor=()=>gdId(currentUser?.id||currentUser?.username);
+const gdContext=s=>!!s&&s.propertyId===gdId(currentPropertyId)&&s.actor===gdActor()&&hasActionPermission('reservations.edit')&&hasActionPermission('reservations.group');
+const gdCents=x=>Math.round(Number(x)*100);
+const gdSame=(a,b)=>{const ordered=x=>Array.isArray(x)?x.map(ordered):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordered(x[k])])):x;return JSON.stringify(ordered(a))===JSON.stringify(ordered(b));};
+const gdAssert=(ok,message)=>{if(!ok)throw Error(message);};
+const gdValidDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+function gdNights(ci,co,min){
+ gdAssert(gdValidDate(ci)&&gdValidDate(co)&&ci>=min&&co>ci,'Choose a valid arrival and a later departure, without a past arrival.');
+ return (Date.parse(co+'T00:00:00Z')-Date.parse(ci+'T00:00:00Z'))/86400000;
+}
+function gdUncharged(f){
+ return !!f&&['restaurant','extras','discounts','taxes','serviceCharges'].every(k=>Number(f[k]??0)===0)&&['extraItems','experienceItems','manualCharges'].every(k=>f[k]==null||(Array.isArray(f[k])&&f[k].length===0));
+}
+function gdNoActivity(r,fs=[],ps=[],ss=[]){
+ const empty=a=>a==null||(Array.isArray(a)&&a.length===0);
+ return Number(r.deposit??0)===0&&empty(r.__cloudPayments)&&empty(r.__cloudSales)&&!r.agentInvoice?.invoiceNo&&!r.invoiceNo&&!r.finalInvoiceNo&&
+   fs.every(gdUncharged)&&!ps.some(x=>gdId(x.reservationId)===gdId(r.id))&&!ss.some(x=>gdId(x.reservationId)===gdId(r.id));
+}
+function gdRoster(rows,id,expectedIds,oldCi,oldCo){
+ gdAssert(rows.length>=2&&rows.length===expectedIds.length,'Group roster is incomplete. Refresh reservations.');
+ gdAssert(rows.every(r=>groupId(r)===id&&expectedIds.includes(gdId(r.id))&&Number(r.groupBooking.roomCount)===rows.length&&
+   r.groupBooking.number===rows[0].groupBooking.number&&gdId(r.groupBooking.agentId)===gdId(rows[0].groupBooking.agentId)&&
+   ['reserved','confirmed'].includes(canonicalStatus(r.status))&&r.bookingType==='room'&&r.roomId&&
+   (!Array.isArray(r.roomIds)||(r.roomIds.length===1&&gdId(r.roomIds[0])===gdId(r.roomId)))&&
+   r.checkIn===oldCi&&r.checkOut===oldCo),'All rooms must be upcoming, in the same group and on the original dates. Refresh before trying again.');
+ gdAssert(new Set(rows.map(r=>gdId(r.id))).size===rows.length&&new Set(rows.map(r=>gdId(r.roomId))).size===rows.length&&new Set(rows.map(r=>Number(r.groupBooking.roomIndex))).size===rows.length&&rows.every(r=>Number.isInteger(Number(r.groupBooking.roomIndex))&&Number(r.groupBooking.roomIndex)>=1&&Number(r.groupBooking.roomIndex)<=rows.length),'Duplicate or inconsistent group room roster.');
+}
+function gdQuote(r,ci,co,revision,stamp){
+ const n=gdNights(ci,co,today()),oldN=gdNights(r.checkIn,r.checkOut,'0001-01-01');
+ const rate=Number(r.rate),cur=String(r.currency||'').toUpperCase(),fx=Number(r.postingRateAtBooking);
+ gdAssert(['USD','LKR'].includes(cur)&&Number.isFinite(rate)&&rate>0&&Math.abs(rate*100-gdCents(rate))<0.00001&&Number.isFinite(fx)&&fx>0&&(cur!=='LKR'||fx===1),'Missing or invalid original rate / FX for '+r.bookingNo);
+ gdAssert(Number(r.nights)===oldN&&gdCents(r.total)===gdCents(rate*oldN)&&gdCents(r.baseAmount)===gdCents(rate*oldN*fx)&&gdCents(r.foreignAmount??0)===(cur==='USD'?gdCents(rate*oldN):0),'Original booked amount is inconsistent for '+r.bookingNo);
+ if(r.agentPricingSnapshot?.mode==='contract_net'){
+  const q=r.agentPricingSnapshot;
+  gdAssert(q.currency===cur&&Number(q.nightly)===rate&&Number(q.fx)===fx&&Number(q.commissionPct)===0&&gdId(q.agentId)===gdId(r.groupBooking.agentId),'Contract rate snapshot differs for '+r.bookingNo);
+ }
+ const oldF=r.__cloudFolio;
+ gdAssert(gdNoActivity(r,[oldF])&&oldF?.id&&gdId(oldF.reservationId)===gdId(r.id)&&
+   String(oldF.currency||oldF.baseCurrency).toUpperCase()==='LKR'&&
+   gdCents(oldF.accommodation)===gdCents(r.baseAmount)&&gdCents(oldF.total)===gdCents(r.baseAmount)&&gdCents(oldF.baseAmount)===gdCents(r.baseAmount),'Payments, a posted charge, or a nonstandard folio exists on '+r.bookingNo+'. Date changes are blocked for reconciliation.');
+ const total=fromC(gdCents(rate)*n),base=fromC(gdCents(total*fx));
+ gdAssert(Number.isFinite(total)&&Number.isFinite(base),'Invalid calculated amount.');
+ const marker={id:revision,at:stamp,oldCheckIn:r.checkIn,oldCheckOut:r.checkOut,newCheckIn:ci,newCheckOut:co};
+ const nextF={...oldF,accommodation:base,total:base,baseAmount:base,updatedAt:localDateTime(),groupDateRevision:revision};
+ return {...r,checkIn:ci,checkOut:co,nights:n,total,baseAmount:base,foreignAmount:cur==='USD'?total:0,updatedAt:localDateTime(),groupDateAmendment:marker,__cloudFolio:nextF};
+}
+async function gdRead(client,property){
+ const all=[];for(let start=0;;start+=500){
+  const q=await client.from('reservations').select('id,booking_no,status,reservation_data,updated_at').eq('property_id',property).order('id',{ascending:true}).range(start,start+499);
+  if(q.error)throw q.error;
+  all.push(...(q.data||[]));if((q.data||[]).length<500)break;
+  gdAssert(start<100000,'Too many reservations; contact administrator.');
+ }return all;
+}
+function gdRow(r){return {...(r.reservation_data||{}),id:r.id,bookingNo:r.booking_no,status:r.status||r.reservation_data?.status};}
+function gdAvailability(members,remote,ci,co){
+ const ids=new Set(members.map(r=>gdId(r.id)));
+ const others=remote.filter(r=>!ids.has(gdId(r.id)));
+ const locals=(reservations||[]).filter(r=>inProperty(r)&&!ids.has(gdId(r.id)));
+ for(const r of members){
+  const room=(settings?.rooms||[]).find(x=>gdId(x.id)===gdId(r.roomId));
+  gdAssert(room&&room.active!==false&&!['oos','out_of_order','out-of-order'].includes(String(getRoomOperationalConfig(room.id)?.housekeepingStatus||room.housekeepingStatus||'').toLowerCase()),'Room '+r.roomName+' is inactive or out of order.');
+  gdAssert(!occupied(others,r.roomId,ci,co)&&!occupied(locals,r.roomId,ci,co),'Room '+r.roomName+' has an overlapping reservation. Nothing should be changed.');
+ }
+}
+function gdCheckLocal(members){
+ for(const r of members){
+  const l=(reservations||[]).find(x=>inProperty(x)&&gdId(x.id)===gdId(r.id));
+  gdAssert(l&&l.checkIn===r.checkIn&&l.checkOut===r.checkOut&&gdCents(l.total)===gdCents(r.total)&&gdId(l.roomId)===gdId(r.roomId)&&['reserved','confirmed'].includes(canonicalStatus(l.status)),'Reservation changed on this device. Refresh before editing.');
+  const lc=(folios||[]).filter(f=>gdId(f.reservationId)===gdId(r.id));
+  gdAssert(gdNoActivity(l,[...lc,...(l.__cloudFolio?[l.__cloudFolio]:[])],payments||[],sales||[]),'Local payment or charge exists on '+r.bookingNo+'. Reconcile before editing.');
+ }
+}
+function gdCredit(members,next,remote){
+ const g=members[0].groupBooking;
+ if(g.agentPaymentMode!=='direct_bill')return;
+ const a=agentById(g.agentId);
+ gdAssert(a,'Travel agent configuration is missing or inactive.');
+ const limit=Number(a.creditLimit||0);if(!(limit>0))return;
+ const ids=new Set(members.map(r=>gdId(r.id)));
+ const otherExposure=remote.filter(r=>!ids.has(gdId(r.id))&&gdId(r.travelAgentId)===gdId(g.agentId)&&!['cancelled','no-show'].includes(canonicalStatus(r.status))).reduce((sum,r)=>{
+  if(r.agentInvoice?.invoiceNo)return sum+Math.max(0,Number(r.agentInvoice.balance||0));
+  if(canonicalStatus(r.status)==='checked-out')return sum;
+  const base=Number(r.baseAmount??Number(r.total||0)*Number(r.postingRateAtBooking||1));
+  const paid=(r.__cloudPayments||[]).filter(x=>String(x.folioType||'').toLowerCase()==='agent'&&paymentIsReceived(x)).reduce((n,x)=>n+Number(x.settlementAmountLKR??x.amount??0),0);
+  return sum+Math.max(0,base-paid);
+ },0);
+ const original=members.reduce((n,r)=>n+Number(r.baseAmount),0);
+ const localOther=Math.max(0,travelAgentCreditExposure(a.id,'')-original);
+ gdAssert(Math.max(otherExposure,localOther)+next.reduce((n,r)=>n+r.baseAmount,0)<=limit+0.009,'Travel agent credit limit would be exceeded.');
+}
+async function gdPatch(client,property,row,data,expectedVersion,stamp){
+ const q=await client.from('reservations').update({reservation_data:data,updated_at:stamp}).eq('property_id',property).eq('id',row.id).eq('status',row.status).eq('updated_at',expectedVersion).select('id,booking_no,status,reservation_data,updated_at').maybeSingle();
+ if(q.error)throw q.error;
+ gdAssert(q.data&&q.data.updated_at&&gdSame(q.data.reservation_data,data),'Reservation changed while saving: '+row.booking_no+'.');
+ return q.data;
+}
+async function gdReadOne(client,property,id){
+ const q=await client.from('reservations').select('id,booking_no,status,reservation_data,updated_at').eq('property_id',property).eq('id',id).maybeSingle();if(q.error)throw q.error;return q.data;
+}
+/* On a failed request, including a timeout after the server applied it, only
+ * compensate an exact copy of our own amendment. Never overwrite another edit.
+ */
+async function gdRestore(client,property,attempted){
+ const unresolved=[];
+ for(const entry of [...attempted].reverse()){
+  try{
+   const actual=await gdReadOne(client,property,entry.row.id);
+   if(actual&&actual.status===entry.row.status&&gdSame(actual.reservation_data,entry.row.reservation_data))continue;
+   if(!actual||actual.status!==entry.row.status||!gdSame(actual.reservation_data,entry.data)){unresolved.push(entry.row.booking_no);continue;}
+   const restored=await gdPatch(client,property,entry.row,entry.row.reservation_data,actual.updated_at,new Date().toISOString());
+   if(!restored||!gdSame(restored.reservation_data,entry.row.reservation_data))unresolved.push(entry.row.booking_no);
+  }catch(e){unresolved.push(entry.row.booking_no);}
+ }
+ return unresolved;
+}
+function gdPersist(next){
+ const newFolios=next.map(r=>r.__cloudFolio);
+ const entries=[[STORAGE.reservations,groupStorage(STORAGE.reservations,next)],[STORAGE.folios,groupStorage(STORAGE.folios,newFolios)]];
+ w.signatureFix80Storage.commit(entries);
+ const nr=new Map(next.map(r=>[gdId(r.id),r])),nf=new Map(newFolios.map(f=>[gdId(f.id),f]));
+ reservations=reservations.map(r=>nr.get(gdId(r.id))||r);
+ folios=folios.filter(f=>!nf.has(gdId(f.id))).concat(newFolios);
+}
+async function gdSave(s,ci,co,ask=()=>true){
+ gdAssert(gdContext(s),'Property, user or reservation permission changed.');
+ const n=gdNights(ci,co,today());gdAssert(ci!==s.oldCi||co!==s.oldCo,'Dates are unchanged.');
+ gdAssert(navigator.onLine!==false,'Connect to the cloud before changing a group.');
+ const client=initSupabaseClient(),session=await getSupabaseSessionUser();
+ gdAssert(client&&session&&gdContext(s),'Sign in to the cloud and select the original property.');
+ const property=await resolveSupabasePropertyId(s.propertyId);gdAssert(property&&gdContext(s),'Property could not be resolved.');
+ const raw=await gdRead(client,property);
+ const rows=raw.filter(x=>groupId(x.reservation_data)===s.id),remote=raw.map(gdRow),members=rows.map(gdRow);
+ gdAssert(rows.every(x=>x.updated_at&&x.reservation_data&&gdId(x.reservation_data.id)===gdId(x.id)&&x.reservation_data.bookingNo===x.booking_no&&x.reservation_data.status===x.status),'Reservation cloud identity is incomplete.');
+ gdRoster(members,s.id,s.ids,s.oldCi,s.oldCo);gdCheckLocal(members);gdAvailability(members,remote,ci,co);
+ const revision=uuid(),stamp=new Date().toISOString();
+ const next=members.map(r=>gdQuote(r,ci,co,revision,stamp));
+ gdCredit(members,next,remote);
+ gdAssert(gdContext(s),'Property or user changed.');
+ if(!ask(next,n))return null;
+ const attempted=[];
+ // Recheck each version and availability immediately before writing; never insert.
+ try{
+  const fresh=await gdRead(client,property);
+  const freshRows=fresh.filter(x=>groupId(x.reservation_data)===s.id);
+  gdAssert(freshRows.length===rows.length&&rows.every(x=>freshRows.some(y=>gdId(y.id)===gdId(x.id)&&y.updated_at===x.updated_at&&y.status===x.status&&gdSame(y.reservation_data,x.reservation_data))),'Group changed while confirming. Refresh and try again.');
+  gdAvailability(members,fresh.map(gdRow),ci,co);gdCredit(members,next,fresh.map(gdRow));gdCheckLocal(members);
+  for(let i=0;i<rows.length;i++){
+   gdAssert(gdContext(s),'Property, user or permission changed during save.');
+   const row=rows[i],data=next[i];attempted.push({row,data});
+   await gdPatch(client,property,row,data,row.updated_at,new Date().toISOString());
+  }
+  const verify=await gdRead(client,property),actual=verify.filter(x=>groupId(x.reservation_data)===s.id);
+  gdAssert(actual.length===next.length&&next.every(r=>actual.some(x=>gdId(x.id)===gdId(r.id)&&x.status===r.status&&gdSame(x.reservation_data,r))),'Could not verify all amended group reservations.');
+  gdAvailability(members,verify.map(gdRow),ci,co);
+ }catch(e){
+  if(!attempted.length)throw e;
+  // If the actor switched, do not attempt writes under a different account.
+  const unresolved=gdActor()===s.actor?await gdRestore(client,property,attempted):attempted.map(x=>x.row.booking_no);
+  if(unresolved.length)throw Error('Group amendment could not be fully verified or restored. Do not retry; check these bookings in cloud: '+unresolved.join(', ')+'. '+(e.message||e));
+  throw Error('Date amendment stopped; attempted changes restored. '+(e.message||e));
+ }
+ if(!gdContext(s))return {cloudSaved:true,localSaved:false,next};
+ try{
+  gdPersist(next);
+  if(typeof logAudit==='function')logAudit('GROUP_DATES_AMENDED',members[0].groupBooking.number,s.oldCi+' to '+s.oldCo+' → '+ci+' to '+co+'; '+n+' nights; original rates retained',s.propertyId);
+  renderAll();
+  return {cloudSaved:true,localSaved:true,next};
+ }catch(e){console.warn('Group dates saved in cloud; local refresh required',e);return {cloudSaved:true,localSaved:false,next};}
+}
+function gdTotals(rows){const totals={};for(const r of rows){const cur=String(r.currency||'').toUpperCase();totals[cur]=(totals[cur]||0)+gdCents(r.total);}return Object.entries(totals).map(([cur,v])=>cur+' '+fromC(v).toFixed(2)).join(' + ');}
+function gdOpen(id){
+ if(groupDateBusy||!requireActionPermission('reservations.edit')||!requireActionPermission('reservations.group'))return;
+ const rows=groupMemberRows(id);if(!rows.length)return alert('Group not found in this property.');
+ const state={id:gdId(id),propertyId:gdId(currentPropertyId),actor:gdActor(),ids:rows.map(r=>gdId(r.id)),oldCi:rows[0].checkIn,oldCo:rows[0].checkOut};
+ try{gdRoster(rows,state.id,state.ids,state.oldCi,state.oldCo);gdCheckLocal(rows);}
+ catch(e){return alert(e.message);}
+ groupDateState=state;
+ let el=$('signatureGroupDates');if(!el){el=document.createElement('div');el.className='modal';el.id='signatureGroupDates';document.body.appendChild(el);}
+ el.innerHTML='<div class="modal-box" style="max-width:760px"><div class="modal-header"><h3>Edit Group Booking Dates</h3><button class="close-btn" id="sgDatesClose">×</button></div><p><strong>'+esc(rows[0].groupBooking.number)+'</strong> · '+esc(rows[0].groupBooking.leadGuest||'')+'</p><div class="form-grid"><div class="form-group"><label>Arrival</label><input type="date" id="sgDatesIn" min="'+esc(today())+'" value="'+esc(state.oldCi)+'"></div><div class="form-group"><label>Departure</label><input type="date" id="sgDatesOut" value="'+esc(state.oldCo)+'"></div></div><div id="sgDatesPreview"></div><p>Updates every room in this group at its original nightly rate and booking exchange rate. Only unpaid, upcoming groups without posted charges can be amended. Keep other staff out of this group during the update.</p><p id="sgDatesError" role="alert" style="color:#b91c1c"></p><div class="toolbar"><button class="btn btn-primary" id="sgDatesSave">Save Group Dates</button><button class="btn btn-secondary" id="sgDatesCancel">Cancel</button></div></div>';
+ el.classList.add('show');
+ const close=()=>{if(!groupDateBusy){el.classList.remove('show');groupDateState=null;}};
+ $('sgDatesClose').onclick=close;$('sgDatesCancel').onclick=close;
+ function preview(){
+  const ci=$('sgDatesIn').value,co=$('sgDatesOut').value;
+  try{
+   const n=gdNights(ci,co,today());
+   const estimates=rows.map(r=>({...r,total:fromC(gdCents(r.rate)*n)}));
+   $('sgDatesPreview').innerHTML='<div class="table-wrap"><table><thead><tr><th>Room</th><th>Nightly rate</th><th>Nights</th><th>New total</th></tr></thead><tbody>'+estimates.map(r=>'<tr><td>'+esc(r.roomName||r.roomId)+'</td><td>'+esc(r.currency)+' '+Number(r.rate).toFixed(2)+'</td><td>'+n+'</td><td>'+esc(r.currency)+' '+Number(r.total).toFixed(2)+'</td></tr>').join('')+'</tbody></table></div><div class="summary-box">Existing total '+esc(gdTotals(rows))+' · New group total <strong>'+esc(gdTotals(estimates))+'</strong></div>';
+   $('sgDatesError').textContent='';$('sgDatesSave').disabled=groupDateBusy||(ci===state.oldCi&&co===state.oldCo);
+  }catch(e){$('sgDatesPreview').textContent='';$('sgDatesError').textContent=e.message;$('sgDatesSave').disabled=true;}
+ }
+ $('sgDatesIn').onchange=preview;$('sgDatesOut').onchange=preview;preview();
+ $('sgDatesSave').onclick=async()=>{
+  if(groupDateBusy||!gdContext(state)||groupDateState!==state)return;
+  groupDateBusy=true;
+  ['sgDatesSave','sgDatesClose','sgDatesCancel','sgDatesIn','sgDatesOut'].forEach(k=>$(k).disabled=true);
+  $('sgDatesError').textContent='Checking room availability and cloud records…';
+  try{
+   const ci=$('sgDatesIn').value,co=$('sgDatesOut').value;
+   const result=await gdSave(state,ci,co,(next,n)=>confirm('Amend '+next.length+' existing reservations to '+ci+' – '+co+' ('+n+' nights)?\nNew group total: '+gdTotals(next)+'\nNightly rates, original FX and booking IDs stay unchanged.'));
+   if(result){
+    el.classList.remove('show');groupDateState=null;
+    alert(result.localSaved?'Group dates saved. New total: '+gdTotals(result.next)+'. Verify the reservations and room rack.':'Group dates were saved in cloud. Refresh the correct hotel before doing further work; do not repeat the change.');
+   }else $('sgDatesError').textContent='';
+  }catch(e){$('sgDatesError').textContent=e?.message||String(e);}
+  finally{groupDateBusy=false;['sgDatesClose','sgDatesCancel','sgDatesIn','sgDatesOut'].forEach(k=>$(k).disabled=false);$('sgDatesSave').disabled=false;}
+ };
+}
+w.signatureOpenGroupDates=gdOpen;
+w.signatureFIX102Core={gdNights,gdQuote,gdRoster,gdSave,gdUncharged};
+
 
 function groupDetails(id){
  if(!hasActionPermission('reservations.group')&&!hasModuleAction('accounting.travel_agents'))return alert('Group access is not assigned.');
  const members=groupMemberRows(id);if(!members.length)return alert('Group not found.');
  let el=$('signatureGroupDetails');if(!el){el=document.createElement('div');el.className='modal';el.id='signatureGroupDetails';document.body.appendChild(el);}
  const g=members[0].groupBooking,summary=groupTotals(members);
- el.innerHTML='<div class="modal-box" style="max-width:900px"><div class="modal-header"><h3>'+esc(g.number)+' — '+esc(g.leadGuest)+'</h3><button class="close-btn" onclick="document.getElementById(\'signatureGroupDetails\').classList.remove(\'show\')">×</button></div><p>'+esc(g.agentName||'Direct booking')+' · Voucher '+esc(g.voucher||'—')+'</p><div class="table-wrap"><table><thead><tr><th>Room</th><th>Booking / Guest</th><th>Status</th><th>Agent balance</th><th>Action</th></tr></thead><tbody>'+members.map(r=>{const part=summary.parts.find(x=>x.r.id===r.id);return '<tr><td>'+esc(r.roomName||r.roomId)+'</td><td>'+esc(r.bookingNo)+' / '+esc(r.guestName)+'</td><td>'+esc(r.status)+'</td><td>'+displayLKR(part?.balance||0)+'</td><td><button class="btn btn-secondary btn-small" data-group-view="'+esc(r.id)+'">View room folio</button> '+(part?.balance>0.009?'<button class="btn btn-primary btn-small" data-group-pay="'+esc(r.id)+'">Allocate payment</button>':'')+'</td></tr>';}).join('')+'</tbody></table></div><div class="summary-box">Agent total '+displayLKR(summary.total)+' · Paid '+displayLKR(summary.paid)+' · Balance '+displayLKR(summary.balance)+'</div><div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" id="sgPrint">Print consolidated agent invoice / statement</button></div><small>Allocate an actual group bank transfer to each room folio using distinct reference suffixes. Never enter the full transfer against every room.</small></div>';
+ el.innerHTML='<div class="modal-box" style="max-width:900px"><div class="modal-header"><h3>'+esc(g.number)+' — '+esc(g.leadGuest)+'</h3><button class="close-btn" onclick="document.getElementById(\'signatureGroupDetails\').classList.remove(\'show\')">×</button></div><p>'+esc(g.agentName||'Direct booking')+' · Voucher '+esc(g.voucher||'—')+'</p><div class="table-wrap"><table><thead><tr><th>Room</th><th>Booking / Guest</th><th>Status</th><th>Agent balance</th><th>Action</th></tr></thead><tbody>'+members.map(r=>{const part=summary.parts.find(x=>x.r.id===r.id);return '<tr><td>'+esc(r.roomName||r.roomId)+'</td><td>'+esc(r.bookingNo)+' / '+esc(r.guestName)+'</td><td>'+esc(r.status)+'</td><td>'+displayLKR(part?.balance||0)+'</td><td><button class="btn btn-secondary btn-small" data-group-view="'+esc(r.id)+'">View room folio</button> '+(part?.balance>0.009?'<button class="btn btn-primary btn-small" data-group-pay="'+esc(r.id)+'">Allocate payment</button>':'')+'</td></tr>';}).join('')+'</tbody></table></div><div class="summary-box">Agent total '+displayLKR(summary.total)+' · Paid '+displayLKR(summary.paid)+' · Balance '+displayLKR(summary.balance)+'</div><div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" id="sgPrint">Print consolidated agent invoice / statement</button> <button class="btn btn-secondary" id="sgDetailsDates">Edit Group Dates</button></div><small>Allocate an actual group bank transfer to each room folio using distinct reference suffixes. Never enter the full transfer against every room.</small></div>';
  el.classList.add('show');
  el.querySelectorAll('[data-group-view]').forEach(b=>b.onclick=()=>{el.classList.remove('show');viewFolio(b.dataset.groupView);});
  el.querySelectorAll('[data-group-pay]').forEach(b=>b.onclick=()=>{el.classList.remove('show');openPaymentModal(b.dataset.groupPay);if($('paymentFolioType')){$('paymentFolioType').value='agent';updateDualFolioPaymentLimit(b.dataset.groupPay);}});
  $('sgPrint').onclick=()=>groupPrint(id);
+ $('sgDetailsDates').hidden=!hasActionPermission('reservations.edit')||!hasActionPermission('reservations.group')||!members.every(r=>['reserved','confirmed'].includes(canonicalStatus(r.status)));
+ $('sgDetailsDates').onclick=()=>{gdOpen(id);if($('signatureGroupDates')?.classList.contains('show'))el.classList.remove('show');};
 }
 w.signatureOpenGroupDetails=groupDetails;
 const priorEdit=w.editReservation;
