@@ -2284,7 +2284,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 <div>
 <h3>Property Management</h3>
 <div style="font-size:12px;color:#6b7280;margin-top:4px">
-                    Commercial Hotel Edition · Version <span data-pms-version>2.1.498-FIX103</span>
+                    Commercial Hotel Edition · Version <span data-pms-version>2.1.502-FIX107</span>
                 </div>
 </div>
 <div class="toolbar">
@@ -2347,7 +2347,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 </div>
 </div>
 <div style="margin-top:12px;padding:12px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;font-size:12px;color:#4b5563">
-<strong>Signature PMS Hotel Edition v<span data-pms-version>2.1.498-FIX103</span></strong><br/>
+<strong>Signature PMS Hotel Edition v<span data-pms-version>2.1.502-FIX107</span></strong><br/>
         Licensed for operational use by the configured property. Keep your license key and regular backups secure.
         Support and future software updates are provided according to your commercial agreement with Signature Hospitality.
     </div>
@@ -2502,7 +2502,7 @@ body.pos-workspace-mode #pos .pos-topbar{position:sticky;top:0;z-index:30}
 </div>
 </section></div>
 <footer>
-    Signature PMS &amp; POS — Hotel Edition · Version <span data-pms-version>2.1.498-FIX103</span> · © Signature Hospitality
+    Signature PMS &amp; POS — Hotel Edition · Version <span data-pms-version>2.1.502-FIX107</span> · © Signature Hospitality
 </footer>
 </main>
 <!-- =========================================================
@@ -3286,12 +3286,24 @@ function normalizePOSMenu(items, outletId, outletName){
         active:item.active!==false,
         printDestination:['KOT','BOT'].includes(String(item.printDestination||'').toUpperCase())?String(item.printDestination).toUpperCase():'AUTO',
         outletId:item.outletId || outletId || "",
-        outletName:item.outletName || outletName || ""
+        outletName:item.outletName || outletName || "",
+        ...(["KG","PCS"].includes(item.billingUnit)?{billingUnit:item.billingUnit}:{})
     }));
 }
 
 // FIX98: explicit new outlet types only. Never infer a service outlet from its name.
 function signatureServiceOutletType(t){return ['Laundry','Transport','Other Services'].includes(String(t||''))?String(t):'';}
+// FIX100: billing units are meaningful only within explicitly typed Laundry outlets.
+function signatureLaundryBillingUnit(item,outletType){return outletType==='Laundry'?(item?.billingUnit==='KG'?'KG':'PCS'):'';}
+function signatureLaundryQtyText(qty,unit){return unit==='KG'?String(Math.round(Number(qty)*1000)/1000):String(qty);}
+// FIX101: explicitly scoped Laundry customer accounts and credit receipts.
+function signatureLaundryCustomers101(rows){
+ return (Array.isArray(rows)?rows:[]).filter(x=>x&&typeof x.id==='string'&&x.id&&String(x.name||'').trim()).map(x=>{
+  const rates={};Object.entries(x.rates||{}).forEach(([key,v])=>{if(v&&['KG','PCS'].includes(v.unit)&&Number.isFinite(Number(v.lkr))&&Number(v.lkr)>0&&Number(v.lkr)<=10000000)rates[key]={unit:v.unit,lkr:Number(v.lkr)};});
+  return {id:x.id,name:String(x.name).trim().slice(0,100),contact:String(x.contact||'').slice(0,200),terms:['Cash','15 Days','30 Days','Monthly','Weekly'].includes(x.terms)?x.terms:'Monthly',rates};
+ });
+}
+function signatureLaundryCredit101(s){return signatureIsServiceSale(s)&&s.outletType==='Laundry'&&s.laundryCredit101===true&&s.paymentMethod==='Credit'&&!!s.laundryCustomerId;}
 function signatureIsServiceSale(s){return !!(s&&s.serviceOutlet98===true&&signatureServiceOutletType(s.outletType));}
 // FIX99: the F&B void predicate is local to renderReports. Service checkout
 // and dashboard must use their own top-level, identical status interpretation.
@@ -3308,7 +3320,8 @@ function normalizePOSOutlets(outlets, legacyMenu){
    name:String(o.name||("Restaurant "+(i+1))),
    outletType:signatureServiceOutletType(o.outletType)||(String(o.outletType||"Restaurant").toLowerCase()==='bar'?"Bar":"Restaurant"),
    active:o.active!==false,
-   posMenu:normalizePOSMenu(o.posMenu, o.id, o.name)
+   posMenu:normalizePOSMenu(o.posMenu, o.id, o.name),
+   ...(o.outletType==='Laundry'&&Array.isArray(o.laundryCustomers)?{laundryCustomers:signatureLaundryCustomers101(o.laundryCustomers)}:{})
  }));
  if(!out.length){
    const legacy=Array.isArray(legacyMenu)?legacyMenu:[];
@@ -3444,7 +3457,7 @@ const MASTER_PROPERTY_NEUTRAL=true;
 
 const APP_NAME="Signature PMS";
 const APP_EDITION="Hotel Edition";
-const APP_VERSION="2.1.498-FIX103";
+const APP_VERSION="2.1.502-FIX107";
 document.querySelectorAll('[data-pms-version]').forEach(el=>{el.textContent=APP_VERSION;});
 
 let properties=[];
@@ -7569,7 +7582,7 @@ function renderRestaurantMenuManager(){
             const name=String(item.name||"").trim().toLowerCase();
             const serviceItem=category==="services" || category==="transfers" ||
               name==="laundry" || name==="airport transfer";
-            if(!serviceItem) allItems.push({...item,outletId:o.id,outletName:o.name});
+            if(!serviceItem||o.outletType==="Laundry") allItems.push({...item,outletId:o.id,outletName:o.name,...(o.outletType==="Laundry"?{laundryBillingUnit:signatureLaundryBillingUnit(item,o.outletType)}:{})});
         });
     });
     if(!allItems.length){
@@ -7577,7 +7590,7 @@ function renderRestaurantMenuManager(){
         return;
     }
     const rows=allItems.map(item=>{
-        const rc=(typeof findRecipeForMenuItem==='function')?findRecipeForMenuItem(item):null;
+        const rc=(!item.laundryBillingUnit&&typeof findRecipeForMenuItem==='function')?findRecipeForMenuItem(item):null;
         let cost=null,pct=null,margin=null;
         if(rc&&typeof recipeCost==='function'){
             cost=Number(recipeCost(rc,st,A).perPortion||0);
@@ -7605,15 +7618,15 @@ function renderRestaurantMenuManager(){
                         <td><strong>${escapeHtml(item.name)}</strong></td>
                         <td><span class="badge badge-blue">${escapeHtml(item.outletName||"")}</span></td>
                         <td>${escapeHtml(item.category||"General")}</td>
-                        <td><strong>${posMoney(item.priceLocal ?? item.price)}</strong></td>
-                        <td><strong>${posMoney(item.priceForeign ?? item.priceLocal ?? item.price)}</strong></td>
-                        <td>${rc?'<span class="badge badge-success">Configured</span>':'<span class="badge badge-red">No Recipe</span>'}</td>
+                        <td><strong>${posMoney(item.priceLocal ?? item.price)}</strong>${item.laundryBillingUnit?' / '+item.laundryBillingUnit:''}</td>
+                        <td><strong>${posMoney(item.priceForeign ?? item.priceLocal ?? item.price)}</strong>${item.laundryBillingUnit?' / '+item.laundryBillingUnit:''}</td>
+                        <td>${item.laundryBillingUnit?'—':rc?'<span class="badge badge-success">Configured</span>':'<span class="badge badge-red">No Recipe</span>'}</td>
                         <td>${rc?`${money(cost)} ${pct!=null?pctBadge(pct,target):''}`:'—'}</td>
                         <td>${rc?money(margin):'—'}</td>
                         <td>${item.active!==false?'<span class="badge badge-success">Active</span>':'<span class="badge badge-gray">Inactive</span>'}</td>
                         ${canEdit?`<td style="white-space:nowrap">
                             <button class="btn btn-secondary btn-small" onclick="selectPOSOutlet('${item.outletId}');editPOSMenuItem('${item.id}')">Edit</button>
-                            <button class="btn btn-secondary btn-small" onclick="selectPOSOutlet('${item.outletId}');viewPOSMenuRecipe('${item.id}')">${rc?'View Recipe':'Add Recipe'}</button>
+                            ${item.laundryBillingUnit?'':`<button class="btn btn-secondary btn-small" onclick="selectPOSOutlet('${item.outletId}');viewPOSMenuRecipe('${item.id}')">${rc?'View Recipe':'Add Recipe'}</button>`}
                             <button class="btn ${item.active!==false?'btn-warning':'btn-success'} btn-small" onclick="selectPOSOutlet('${item.outletId}');togglePOSMenuItem('${item.id}')">${item.active!==false?'Deactivate':'Activate'}</button>
                             <button class="btn btn-danger btn-small" onclick="selectPOSOutlet('${item.outletId}');deletePOSMenuItem('${item.id}')">Delete</button>
                         </td>`:""}
@@ -7656,6 +7669,7 @@ function openPOSMenuItemModal(id=null){
       <div class="form-group"><label>Menu Item Name</label><input id="pmName" value="${escapeHtml(item?.name||"")}" placeholder="e.g. Chicken Curry"></div>
       <div class="form-group"><label>Category</label><input id="pmCategory" value="${escapeHtml(item?.category||"General")}" placeholder="Main Course"></div>
       <div class="form-group"><label>Restaurant / Outlet</label><select id="pmOutletId">${outletOptions}</select></div>
+      <div class="form-group" id="pmLaundryUnitGroup" style="display:none"><label>Billing Unit (Laundry)</label><select id="pmBillingUnit"><option value="PCS" ${item?.billingUnit!=='KG'?'selected':''}>PCS — per piece</option><option value="KG" ${item?.billingUnit==='KG'?'selected':''}>KG — per kilogram</option></select><small>Enter the local and foreign prices below per selected unit.</small></div>
       <div class="form-group"><label>Local Price (LKR)</label><input id="pmPriceLocal" type="number" min="0" step="0.01" value="${Number(posAmountLKR(item?.priceLocal ?? item?.price ?? 0)).toFixed(2)}"></div>
       <div class="form-group"><label>Foreign Price (LKR)</label><input id="pmPriceForeign" type="number" min="0" step="0.01" value="${Number(posAmountLKR(item?.priceForeign ?? item?.priceLocal ?? item?.price ?? 0)).toFixed(2)}"></div>
       <div class="form-group"><label>Status</label><select id="pmActive"><option value="true" ${item?.active!==false?'selected':''}>Active</option><option value="false" ${item?.active===false?'selected':''}>Inactive</option></select></div>
@@ -7663,6 +7677,15 @@ function openPOSMenuItemModal(id=null){
     </div>
     <div id="pmRecipeSummary" style="margin-top:10px;padding:10px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;color:#475569">Recipe details will be available after this menu item is saved.</div>`;
     openM('posMenuItemModal',item?'Edit Menu Item':'Add Menu Item',body,'<button class="btn btn-secondary" onclick="stClose(\'posMenuItemModal\')">Cancel</button><button class="btn btn-primary" onclick="savePOSMenuItemModal(\''+(item?.id||'')+'\')">Save Menu Item</button>',700);
+    const outletSelect=document.getElementById('pmOutletId');
+    const syncUnitUI=()=>{
+        const isLaundry=outlets.some(o=>String(o.id)===String(outletSelect?.value||selectedOutlet)&&o.outletType==='Laundry');
+        const unitGroup=document.getElementById('pmLaundryUnitGroup'),recipeBox=document.getElementById('pmRecipeSummary');
+        if(unitGroup)unitGroup.style.display=isLaundry?'':'none';
+        if(recipeBox)recipeBox.style.display=isLaundry?'none':'';
+    };
+    if(outletSelect)outletSelect.addEventListener('change',syncUnitUI);
+    syncUnitUI();
     if(item){
         const rc=(typeof recipes==='function')?recipes().find(r=>rkey(r.outletId,r.menuItemId)===rkey(item.outletId,item.id)):null;
         const S=(typeof sset==='function')?sset():{targetFoodCostPct:30};
@@ -7697,6 +7720,8 @@ async function savePOSMenuItemModal(id){if(!fix47SettingsRequire("settings.menu"
     const outlets=ensureRestaurantOutletData();
     const outlet=outlets.find(o=>String(o.id)===String(outletId));
     if(!outlet){alert('Please select a valid restaurant / outlet.');return;}
+    const billingUnit=signatureLaundryBillingUnit({billingUnit:document.getElementById('pmBillingUnit')?.value},outlet.outletType);
+    let savedMenuItemId=id;
     outlet.posMenu=normalizePOSMenu(outlet.posMenu,outlet.id,outlet.name);
     const duplicate=(outlet.posMenu||[]).find(x=>String(x.id)!==String(id||'')&&String(x.name||'').trim().toLowerCase()===name.toLowerCase());
     if(duplicate){alert('A menu item with the same name already exists in '+outlet.name+'. Please use a different name.');return;}
@@ -7715,8 +7740,10 @@ async function savePOSMenuItemModal(id){if(!fix47SettingsRequire("settings.menu"
             outlet.posMenu.push(found);
         }
         found.name=name;found.category=category;found.price=price;found.priceLocal=priceLocal;found.priceForeign=priceForeign;found.active=active;found.printDestination=printDestination;found.outletId=outlet.id;found.outletName=outlet.name;
+        if(billingUnit)found.billingUnit=billingUnit;else delete found.billingUnit;
     }else{
-        outlet.posMenu.push({id:'menu_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),name,category,price,priceLocal,priceForeign,active,printDestination,outletId:outlet.id,outletName:outlet.name});
+        savedMenuItemId='menu_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+        outlet.posMenu.push({id:savedMenuItemId,name,category,price,priceLocal,priceForeign,active,printDestination,outletId:outlet.id,outletName:outlet.name,...(billingUnit?{billingUnit}:{})});
     }
 
     settings.restaurants=outlets;
@@ -7801,6 +7828,13 @@ async function savePOSMenuItemModal(id){if(!fix47SettingsRequire("settings.menu"
                 const expectedIds=expectedMenu.map(x=>String(x.id)).sort();
                 if(JSON.stringify(savedIds)!==JSON.stringify(expectedIds)){
                     throw new Error('Restaurant menu cloud verification failed: the new menu item was not returned by Supabase after the update.');
+                }
+            }
+            if(billingUnit){
+                const returnedOutlet=verified.restaurants?.find(o=>String(o.id)===String(outlet.id));
+                const returnedItem=returnedOutlet?.posMenu?.find(x=>String(x.id)===String(savedMenuItemId));
+                if(returnedItem?.billingUnit!==billingUnit||savedMenu.find(x=>String(x.id)===String(savedMenuItemId))?.billingUnit!==billingUnit){
+                    throw new Error('Laundry billing unit was not confirmed by Supabase. Refresh and verify before selling.');
                 }
             }
             if(typeof setSupabaseCloudMessage==='function'){
@@ -13165,19 +13199,20 @@ function viewPOSInvoice(saleId){if(!hasActionPermission('pos.request_bill')){ale
     const rows=(sale.items||[]).map(i=>{
         const q=Number(i.qty||0),pr=Number(i.price||0);
         const lineTotal=sale.billingModel==="table-lkr-v1"&&Number.isFinite(Number(i.lineTotalLKR))?Number(i.lineTotalLKR):pr*q;
-        return "<tr><td>"+escapeHtml(i.name||"Item")+"</td><td class='r'>"+q+"</td><td class='r'>"+posSaleMoney(sale,pr)+"</td><td class='r'>"+posSaleMoney(sale,lineTotal)+"</td></tr>";
+        const unit=signatureIsServiceSale(sale)?signatureLaundryBillingUnit(i,sale.outletType):'';
+        return "<tr><td>"+escapeHtml(i.name||"Item")+(unit?"<div class='m'>"+escapeHtml(unit)+" · price/"+escapeHtml(unit)+"</div>":"")+"</td><td class='r'>"+(unit?signatureLaundryQtyText(q,unit):q)+"</td><td class='r'>"+posSaleMoney(sale,pr)+"</td><td class='r'>"+posSaleMoney(sale,lineTotal)+"</td></tr>";
     }).join("");
     const method=sale.paymentMethod||"Cash";
     const splitParts=signatureFNBSplitParts(sale);
-    const payLine=splitParts?("Cash "+signatureFNBBillMoney(splitParts.cash)+" | Card "+signatureFNBBillMoney(splitParts.card)):method==="Room Charge"?"Charged to room folio"+(r?" — "+escapeHtml(r.bookingNo||""):""):"Paid by "+escapeHtml(method);
+    const payLine=signatureLaundryCredit101(sale)?("Credit job — "+escapeHtml(sale.laundryTerms||"Monthly")+"; billed on consolidated customer invoice"):splitParts?("Cash "+signatureFNBBillMoney(splitParts.cash)+" | Card "+signatureFNBBillMoney(splitParts.card)):method==="Room Charge"?"Charged to room folio"+(r?" — "+escapeHtml(r.bookingNo||""):""):"Paid by "+escapeHtml(method);
     const customer=sale.customerName||(sale.customerType==="In-House"?"In-House Guest":"Walk-In Customer");
     const w=window.open("","_blank");
     if(!w){alert("Please allow pop-ups in your browser to print the invoice.");return;}
     const css="@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.36;width:72mm;max-width:72mm;margin:0 auto;padding:3mm 1mm 4mm;overflow-wrap:anywhere}h1{font-size:21px;line-height:1.15;margin:0;font-weight:800}h2{font-size:17px;line-height:1.2;margin:4px 0 0}.c{text-align:center}.m{color:#333;font-size:13px}.meta{margin-top:10px}.meta div{display:flex;justify-content:space-between;gap:7px;font-size:13px;line-height:1.36;margin:4px 0}.meta div>*:first-child{flex:0 1 auto}.meta div>*:last-child{text-align:right;overflow-wrap:anywhere;min-width:0}table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px;font-size:13px}th,td{padding:6px 2px;border-bottom:1px dashed #999;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-weight:800}th:first-child,td:first-child{width:43%}th:nth-child(2),td:nth-child(2){width:10%}th:nth-child(3),td:nth-child(3){width:23%}th:nth-child(4),td:nth-child(4){width:24%}th.r,td.r{text-align:right;font-variant-numeric:tabular-nums}.tot{display:flex;justify-content:space-between;gap:5px;font-size:19px;font-weight:900;margin-top:12px;border-top:2px solid #111;padding-top:8px;overflow-wrap:anywhere}.tot span:last-child{text-align:right;font-variant-numeric:tabular-nums}.ft{margin-top:16px;text-align:center;font-size:13px;color:#333}.np{font-size:13px;margin-top:16px;text-align:center}.np button{padding:9px 12px;font-size:15px}.receipt-print-help{font-size:12px;color:#333;margin:10px 0}@media screen{body{outline:1px dashed #ccc;margin:12px auto}}@media print{html,body{width:72mm!important;max-width:72mm!important;margin:0!important;padding:0!important;overflow:visible!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.np{display:none!important}table tr,.meta div,.tot{break-inside:avoid;page-break-inside:avoid}}";
     const html="<html><head><title>Invoice "+escapeHtml(sale.invoiceNo)+"</title><style>"+css+"</style></head><body>"
-      +"<div class='c'><h1>"+escapeHtml(p.property||"Hotel")+"</h1>"+(p.location?"<div class='m'>"+escapeHtml(p.location)+"</div>":"")+(invoiceContact?"<div class='m'>Tel 1: "+escapeHtml(invoiceContact)+"</div>":"")+(invoicePhone2?"<div class='m'>Tel 2: "+escapeHtml(invoicePhone2)+"</div>":"")+(invoiceEmail?"<div class='m'>Email: "+escapeHtml(invoiceEmail)+"</div>":"")+"<h2>"+escapeHtml(sale.outletName||"Restaurant")+"</h2><div class='m'>"+(signatureIsServiceSale(sale)?"SERVICE INVOICE":"RESTAURANT INVOICE")+"</div></div>"
+      +"<div class='c'><h1>"+escapeHtml(p.property||"Hotel")+"</h1>"+(p.location?"<div class='m'>"+escapeHtml(p.location)+"</div>":"")+(invoiceContact?"<div class='m'>Tel 1: "+escapeHtml(invoiceContact)+"</div>":"")+(invoicePhone2?"<div class='m'>Tel 2: "+escapeHtml(invoicePhone2)+"</div>":"")+(invoiceEmail?"<div class='m'>Email: "+escapeHtml(invoiceEmail)+"</div>":"")+"<h2>"+escapeHtml(sale.outletName||"Restaurant")+"</h2><div class='m'>"+(signatureLaundryCredit101(sale)?"LAUNDRY CREDIT JOB / DELIVERY NOTE":signatureIsServiceSale(sale)?"SERVICE INVOICE":"RESTAURANT INVOICE")+"</div></div>"
       +"<div class='meta' style='margin-top:14px'>"
-      +"<div><span>Invoice No</span><strong>"+escapeHtml(sale.invoiceNo)+"</strong></div>"
+      +"<div><span>"+(signatureLaundryCredit101(sale)?"Job reference":"Invoice No")+"</span><strong>"+escapeHtml(sale.invoiceNo)+"</strong></div>"
       +"<div><span>Date / Time</span><span>"+escapeHtml(sale.dateTime||sale.date||"")+"</span></div>"
       +"<div><span>Business Date</span><span>"+escapeHtml(formatDate(sale.businessDate||sale.date))+"</span></div>"
       +"<div><span>Customer</span><span>"+escapeHtml(customer)+"</span></div>"
@@ -13437,7 +13472,7 @@ function renderPOSInvoices(){
         const cust=x.customerName||(x.customerType==="In-House"?"In-House Guest":"Walk-In");
         const voided=!!(x.voided||x.isVoided||String(x.status||'').toLowerCase()==='voided');
         const statusBadge=voided?" <span class='badge badge-red' title='Void record retained'>VOIDED</span> <small>"+escapeHtml(x.voidReason||"Voided")+"</small>":"";
-        const action=(voided||!hasActionPermission('pos.void')||!hasActionPermission('pos.refund')?"":"<button class='btn btn-danger btn-small' onclick=\"fnbVoidInvoice('"+escapeHtml(x.id)+"')\">Void / Refund</button> ")+(hasActionPermission('pos.request_bill')?"<button class='btn btn-secondary btn-small' onclick=\"printPOSInvoice('"+escapeHtml(x.id)+"')\">"+(x.invoiceNo?"Print Invoice / PDF":"Create &amp; Print / PDF")+"</button> <button class='btn btn-secondary btn-small' onclick=\"viewPOSInvoice('"+escapeHtml(x.id)+"')\">View Invoice</button>":"");
+        const action=(voided||signatureLaundryCredit101(x)||!hasActionPermission('pos.void')||!hasActionPermission('pos.refund')?"":"<button class='btn btn-danger btn-small' onclick=\"fnbVoidInvoice('"+escapeHtml(x.id)+"')\">Void / Refund</button> ")+(hasActionPermission('pos.request_bill')?"<button class='btn btn-secondary btn-small' onclick=\"printPOSInvoice('"+escapeHtml(x.id)+"')\">"+(x.invoiceNo?"Print Invoice / PDF":"Create &amp; Print / PDF")+"</button> <button class='btn btn-secondary btn-small' onclick=\"viewPOSInvoice('"+escapeHtml(x.id)+"')\">View Invoice</button>":"");
         return "<tr><td><strong>"+escapeHtml(x.invoiceNo||"—")+"</strong>"+statusBadge+"</td><td>"+escapeHtml(x.dateTime||x.date||"")+"</td><td>"+escapeHtml(x.outletName||"")+"</td><td>"+escapeHtml(cust)+"</td><td>"+escapeHtml(x.paymentMethod||"")+"</td><td style='text-align:right'>"+posSaleMoney(x,Number(x.total||0))+"</td><td>"+action+"</td></tr>";
     }).join(""):"<tr><td colspan='7' class='empty'>No restaurant invoices match the selected date range / search.</td></tr>";
 }
@@ -14900,7 +14935,7 @@ async function saveStandalonePayment(){
 }
 function openRefundModal(reservationId,paymentId){if(!requireActionPermission('payments.refund'))return;const p=payments.find(x=>x.id===paymentId),r=reservations.find(x=>x.id===reservationId);if(!p||!r)return;if(!paymentIsReceived(p)||paymentIsRefund(p)){alert('Only settled received payments can be refunded.');return;}const already=payments.filter(x=>x.refundOf===paymentId).reduce((s,x)=>s+Math.abs(Number(x.amount||0)),0),refundable=Math.max(0,Math.abs(Number(p.amount||0))-already);document.getElementById('refundInfo').innerHTML=`<strong>${escapeHtml(r.guestName)}</strong><div style="font-size:12px;color:#6b7280">${escapeHtml(r.bookingNo)} · Original ${money(Math.abs(p.amount))} · Refundable ${money(refundable)}</div>`;document.getElementById('refundAmount').value=refundable.toFixed(2);document.getElementById('refundAmount').max=refundable;document.getElementById('refundReference').value='REF-'+Date.now();document.getElementById('refundReason').value='';document.getElementById('refundModal').dataset.reservationId=reservationId;document.getElementById('refundModal').dataset.paymentId=paymentId;document.getElementById('refundModal').classList.add('show');}
 function closeRefundModal(){document.getElementById('refundModal')?.classList.remove('show');}
-async function saveRefund(){if(!requireActionPermission('payments.refund'))return;const m=document.getElementById('refundModal'),rid=m.dataset.reservationId,pid=m.dataset.paymentId,a=Number(document.getElementById('refundAmount').value||0),reason=document.getElementById('refundReason').value.trim(),err=document.getElementById('refundError'),orig=payments.find(x=>x.id===pid),r=reservations.find(x=>x.id===rid)||{};if(!orig){err.textContent='Original payment not found.';return;}const refunded=payments.filter(x=>x.refundOf===pid).reduce((s,x)=>s+Math.abs(Number(x.amount||0)),0),refundable=Math.max(0,Math.abs(Number(orig.amount||0))-refunded);if(a<=0||a>refundable+0.01){err.textContent='Refund amount exceeds the refundable amount.';return;}if(!reason){err.textContent='Refund reason is required.';return;}const ref=document.getElementById('refundReference').value.trim()||'REF-'+Date.now();const refundPropertyId=r.propertyId||r.property_id||currentPropertyId;const refund={id:'p_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),reservationId:rid,date:localDateTime(),reference:ref,type:'Refund',method:document.getElementById('refundMethod').value,amount:-a,status:'Received',receivedBy:currentUser?.username||'Manager',notes:reason,refundOf:pid,propertyId:refundPropertyId,transactionDate:localDateString(),businessDate:cashierBusinessDate(),guestName:r.guestName||'',roomId:r.roomId||null,cashier:currentUser?.username||'Manager',shiftId:currentCashierShift()?.id||null};payments.push(refund);saveData();closeRefundModal();renderAll();logAudit('PAYMENT_REFUND',ref,'Refund recorded: '+a,refundPropertyId);if(typeof syncReservationToSupabase==='function'&&navigator.onLine&&r&&r.id){const cloudSaved=await syncReservationToSupabase(r);if(cloudSaved){alert('Refund recorded and synced to cloud successfully.');}else{alert('Refund saved locally, but cloud sync failed. Keep this PMS open and check the cloud error message before refreshing or using another device.');}}else{alert('Refund saved locally. Cloud sync was not available; keep this PMS open and verify sync before using another device.');}}
+async function saveRefund(){if(!requireActionPermission('payments.refund'))return;const m=document.getElementById('refundModal'),rid=m.dataset.reservationId,pid=m.dataset.paymentId,a=Number(document.getElementById('refundAmount').value||0),reason=document.getElementById('refundReason').value.trim(),err=document.getElementById('refundError'),orig=payments.find(x=>x.id===pid),r=reservations.find(x=>x.id===rid)||{};if(!orig){err.textContent='Original payment not found.';return;}if(orig.laundryCollection101===true){err.textContent='Laundry account receipt corrections require accounting review in this pilot.';return;}const refunded=payments.filter(x=>x.refundOf===pid).reduce((s,x)=>s+Math.abs(Number(x.amount||0)),0),refundable=Math.max(0,Math.abs(Number(orig.amount||0))-refunded);if(a<=0||a>refundable+0.01){err.textContent='Refund amount exceeds the refundable amount.';return;}if(!reason){err.textContent='Refund reason is required.';return;}const ref=document.getElementById('refundReference').value.trim()||'REF-'+Date.now();const refundPropertyId=r.propertyId||r.property_id||currentPropertyId;const refund={id:'p_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),reservationId:rid,date:localDateTime(),reference:ref,type:'Refund',method:document.getElementById('refundMethod').value,amount:-a,status:'Received',receivedBy:currentUser?.username||'Manager',notes:reason,refundOf:pid,propertyId:refundPropertyId,transactionDate:localDateString(),businessDate:cashierBusinessDate(),guestName:r.guestName||'',roomId:r.roomId||null,cashier:currentUser?.username||'Manager',shiftId:currentCashierShift()?.id||null};payments.push(refund);saveData();closeRefundModal();renderAll();logAudit('PAYMENT_REFUND',ref,'Refund recorded: '+a,refundPropertyId);if(typeof syncReservationToSupabase==='function'&&navigator.onLine&&r&&r.id){const cloudSaved=await syncReservationToSupabase(r);if(cloudSaved){alert('Refund recorded and synced to cloud successfully.');}else{alert('Refund saved locally, but cloud sync failed. Keep this PMS open and check the cloud error message before refreshing or using another device.');}}else{alert('Refund saved locally. Cloud sync was not available; keep this PMS open and verify sync before using another device.');}}
 function normalizeBusinessDateOnLoad(){
   try{
     if(!settings||!currentPropertyId)return;
@@ -26101,6 +26136,90 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   const POLL_MS=30000; // Realtime is primary; 30s polling is fallback only.
   let channel=null;
   let lastProperty='';
+  // FIX106: in-memory read optimization, no persisted cache or database changes.
+  const FULL_RECONCILE_MS=300000, MAX_CACHE_ROWS=1000, BATCH=40;
+  let readScope='', lastFullRead=0, saleCache=null, paymentCache=null, indexCache=null;
+  let pullBusy=false, realtimeEpoch=0, nextReadAt=0, readFailures=0;
+  const stats={fullReads:0,deltaReads:0,metadataRows:0,payloadRows:0,indexReads:0,changedRows:0,skippedPayloadRows:0,failedReads:0};
+  const clone=x=>JSON.parse(JSON.stringify(x));
+  function invalidateReads(){readScope='';lastFullRead=0;saleCache=null;paymentCache=null;indexCache=null;nextReadAt=0;readFailures=0;}
+  function assertReadScope(p,u,epoch){
+    if(pid()!==p||readScope!==p+'::'+u||window.__signaturePropertyCleanupInProgress||realtimeEpoch!==epoch){const e=Error('F&B read interrupted by property switch, cleanup or newer realtime event.');e.fix106Interrupted=true;throw e;}
+  }
+  const versionOf=r=>typeof r?.updated_at==='string'&&r.updated_at?r.updated_at:'';
+  const keyOf=r=>String(r?.storage_key||'');
+  function verifiedMap(rows,count,p,prefix){
+    if(!Array.isArray(rows)||!Number.isInteger(count)||count!==rows.length||rows.length>MAX_CACHE_ROWS)return null;
+    const map=new Map();
+    for(const row of rows){
+      const key=keyOf(row);
+      if(!key.startsWith(prefix)||!versionOf(row)||map.has(key)||!row?.data||String(row.data.propertyId||'')!==p)return null;
+      map.set(key,clone(row));
+    }
+    return map;
+  }
+  async function fullSet(c,p,prefix,guard){
+    guard();
+    const q=await c.from(TABLE).select('storage_key,data,updated_at',{count:'exact'}).eq('property_id',p).like('storage_key',prefix+'%');
+    guard();
+    if(q.error)throw q.error;
+    const rows=q.data||[];stats.payloadRows+=rows.length;
+    // If the server capped the legacy result, keep the original pull semantics.
+    // Never declare a truncated or unverified result to be a complete cache.
+    return {rows,map:verifiedMap(rows,q.count,p,prefix)};
+  }
+  async function readSet(c,p,prefix,cache,force,guard){
+    if(force||!cache)return fullSet(c,p,prefix,guard);
+    guard();
+    const m=await c.from(TABLE).select('storage_key,updated_at',{count:'exact'}).eq('property_id',p).like('storage_key',prefix+'%');
+    guard();
+    if(m.error||!Array.isArray(m.data)||m.count!==m.data.length||m.data.length>MAX_CACHE_ROWS)return fullSet(c,p,prefix,guard);
+    stats.metadataRows+=m.data.length;
+    const meta=new Map();
+    for(const row of m.data){
+      const key=keyOf(row),v=versionOf(row);
+      if(!key.startsWith(prefix)||!v||meta.has(key))return fullSet(c,p,prefix,guard);
+      meta.set(key,v);
+    }
+    const changed=[...meta].filter(([key,v])=>versionOf(cache.get(key))!==v).map(([key])=>key);
+    const fetched=new Map();
+    for(let n=0;n<changed.length;n+=BATCH){
+      guard();const keys=changed.slice(n,n+BATCH);
+      const q=await c.from(TABLE).select('storage_key,data,updated_at').eq('property_id',p).in('storage_key',keys);
+      guard();
+      if(q.error||!Array.isArray(q.data)||q.data.length!==keys.length)return fullSet(c,p,prefix,guard);
+      stats.payloadRows+=q.data.length;
+      for(const row of q.data){
+        const key=keyOf(row);
+        if(!keys.includes(key)||fetched.has(key)||versionOf(row)!==meta.get(key)||!row?.data||String(row.data.propertyId||'')!==p)return fullSet(c,p,prefix,guard);
+        fetched.set(key,clone(row));
+      }
+    }
+    const map=new Map();
+    // Drop deleted keys from the read cache only; never delete any local/cloud transaction.
+    // Existing merge rules, including void/refund protections, still apply afterwards.
+    for(const [key] of meta){const r=fetched.get(key)||cache.get(key);if(!r)return fullSet(c,p,prefix,guard);map.set(key,r);}
+    stats.changedRows+=changed.length;stats.skippedPayloadRows+=map.size-changed.length;
+    return {rows:[...map.values()].map(clone),map};
+  }
+  async function readIndex(c,p,force,guard){
+    guard();
+    if(!force&&indexCache){
+      const q=await c.from(TABLE).select('storage_key,updated_at').eq('property_id',p).eq('storage_key',INVOICE_INDEX_KEY).maybeSingle();
+      guard();
+      if(!q.error){
+        if(!q.data&&!indexCache.exists)return {rows:[],cache:indexCache};
+        if(q.data&&indexCache.exists&&versionOf(q.data)&&versionOf(q.data)===indexCache.version)return {rows:clone(indexCache.rows),cache:indexCache};
+      }
+    }
+    const q=await c.from(TABLE).select('data,updated_at').eq('property_id',p).eq('storage_key',INVOICE_INDEX_KEY).maybeSingle();
+    guard();stats.indexReads++;
+    // Keep the existing optional invoice-index fallback behavior on errors.
+    if(q.error)return {rows:[],cache:null};
+    if(!q.data)return {rows:[],cache:{exists:false,version:'',rows:[]}};
+    if(!Array.isArray(q.data.data))return {rows:[],cache:null};
+    return {rows:q.data.data,cache:versionOf(q.data)?{exists:true,version:versionOf(q.data),rows:clone(q.data.data)}:null};
+  }
   function client(){try{return typeof initSupabaseClient==='function'?initSupabaseClient():null}catch(e){return null}}
   function pid(){try{return String(currentPropertyId||'')}catch(e){return ''}}
   async function userId(){try{const c=client();if(!c)return '';const r=await c.auth.getSession();return r?.data?.session?.user?.id||''}catch(e){return ''}}
@@ -26212,47 +26331,77 @@ window.calculateSriLankaTaxPreview=calculateSriLankaTaxPreview;
   function invoiceFingerprint(){
     try{return JSON.stringify((sales||[]).map(x=>({id:x.id,invoiceNo:x.invoiceNo,status:x.status,voided:!!x.voided,dateTime:x.dateTime,total:x.total})).sort((a,b)=>String(a.id).localeCompare(String(b.id))));}catch(e){return ''}
   }
-  async function pull(){
-    const c=client(), p=pid(), u=await userId();
-    if(!c||!p||!u)return false;
+  async function pull(force=true){
+    // Manual / explicit pulls always keep the original full-read path.
+    // A background read never overlaps another F&B read.
+    if(pullBusy||window.__signaturePropertyCleanupInProgress)return false;
+    pullBusy=true;
     try{
+      const c=client(), p=pid(), u=await userId();
+      if(!c||!p||!u){invalidateReads();return false;}
+      if(pid()!==p){invalidateReads();return false;}
+      const scope=p+'::'+u;
+      if(readScope!==scope){invalidateReads();readScope=scope;}
+      const epoch=realtimeEpoch;
+      const guard=()=>assertReadScope(p,u,epoch);
+      const full=force||!lastFullRead||Date.now()-lastFullRead>=FULL_RECONCILE_MS;
       const before=invoiceFingerprint();
-      const a=await c.from(TABLE).select('storage_key,data,updated_at').eq('property_id',p).like('storage_key',SALE_PREFIX+'%');
-      if(a.error)throw a.error;
-      const b=await c.from(TABLE).select('storage_key,data,updated_at').eq('property_id',p).like('storage_key',PAYMENT_PREFIX+'%');
-      if(b.error)throw b.error;
-      mergeSales((a.data||[]).map(r=>r.data));
-      mergePayments((b.data||[]).map(r=>r.data));
-      /* v2.1.382 — fallback invoice index for Admin invoice rendering. */
-      const ix=await c.from(TABLE).select('data').eq('property_id',p).eq('storage_key',INVOICE_INDEX_KEY).maybeSingle();
-      if(!ix.error && Array.isArray(ix.data?.data))mergeSales(ix.data.data,true);
-      const after=invoiceFingerprint();
-      const changed=before!==after;
+      const a=await readSet(c,p,SALE_PREFIX,saleCache,full,guard);
+      const b=await readSet(c,p,PAYMENT_PREFIX,paymentCache,full,guard);
+      const ix=await readIndex(c,p,full,guard);
+      guard();
+      // Reconfirm the authenticated scope before merging any response.
+      if(await userId()!==u){invalidateReads();return false;}
+      guard();
+      saleCache=a.map;paymentCache=b.map;indexCache=ix.cache;
+      if(full){lastFullRead=Date.now();stats.fullReads++;}else stats.deltaReads++;
+      mergeSales(a.rows.map(r=>clone(r.data)));
+      mergePayments(b.rows.map(r=>clone(r.data)));
+      if(Array.isArray(ix.rows))mergeSales(clone(ix.rows),true);
+      const after=invoiceFingerprint(), changed=before!==after;
       if(changed){lastInvoiceFingerprint=after;try{if(typeof renderPOSInvoices==='function')renderPOSInvoices();}catch(e){}}
-      /* Never call renderAll() from the 5-second F&B poll. That was causing
-         the Admin Restaurant section to visibly blink/reset on every poll. */
+      readFailures=0;nextReadAt=0;
       return true;
-    }catch(e){console.warn('F&B cloud pull failed:',e?.message||e);return false}
+    }catch(e){
+      if(e?.fix106Interrupted)return false;
+      stats.failedReads++;
+      // Retry normal background reads with bounded backoff; explicit reads still work.
+      // Do not commit partial or stale snapshots.
+      readFailures=Math.min(readFailures+1,4);nextReadAt=Date.now()+Math.min(120000,30000*Math.pow(2,readFailures-1));
+      console.warn('F&B cloud pull failed:',e?.message||e);return false;
+    }finally{pullBusy=false;}
   }
   async function subscribe(){
     const c=client(),p=pid();if(!c||!p)return;
     if(channel){try{c.removeChannel(channel)}catch(e){}channel=null}
     channel=c.channel('signature-fnb-clean-'+p+'-'+Date.now())
       .on('postgres_changes',{event:'*',schema:'public',table:TABLE,filter:'property_id=eq.'+p},payload=>{
-        const row=payload?.new||{};const key=String(row.storage_key||'');
-        if(payload.eventType==='DELETE')return;
-        if(key.startsWith(SALE_PREFIX))mergeSales([row.data]);
-        else if(key.startsWith(PAYMENT_PREFIX))mergePayments([row.data]);
+        if(pid()!==p||window.__signaturePropertyCleanupInProgress)return;
+        const row=payload?.new||{};const old=payload?.old||{};const key=String(row.storage_key||old.storage_key||'');
+        // Invalidate only the affected read cache; preserve realtime merge behavior.
+        if(payload.eventType==='DELETE'){
+          // Under RLS a DELETE payload can contain only the primary ID.
+          realtimeEpoch++; saleCache=null;paymentCache=null;indexCache=null;lastFullRead=0;return;
+        }
+        if(key.startsWith(SALE_PREFIX)){realtimeEpoch++;saleCache?.delete(key);mergeSales([row.data]);}
+        else if(key.startsWith(PAYMENT_PREFIX)){realtimeEpoch++;paymentCache?.delete(key);mergePayments([row.data]);}
+        else if(key===INVOICE_INDEX_KEY){realtimeEpoch++;indexCache=null;return;}
         else return;
         if(!Array.isArray(posOrder)||posOrder.length===0){try{if(typeof renderAll==='function')renderAll()}catch(e){}}
       }).subscribe(status=>console.log('Restaurant F&B cloud realtime:',status));
   }
   async function cycle(){
-    const p=pid();if(!p)return;
-    if(p!==lastProperty){lastProperty=p;await subscribe();}
-    await pull();
+    const p=pid();
+    if(!p){invalidateReads();lastProperty='';if(channel){try{client()?.removeChannel(channel)}catch(e){}channel=null;}return;}
+    if(p!==lastProperty){invalidateReads();lastProperty=p;await subscribe();}
+    if(Date.now()<nextReadAt)return;
+    await pull(false);
   }
-  window.signatureFnbTransactionCloud={publishSale,publishPayment,publishForSale,pull,subscribe};
+  window.signatureFnbTransactionCloud={publishSale,publishPayment,publishForSale,pull,subscribe,
+    readDiagnostics:()=>({...stats,cacheActive:!!saleCache&&!!paymentCache,fullReconcileSeconds:FULL_RECONCILE_MS/1000}),
+    // Read-only manual reconciliation; no invoice or accounting write is performed.
+    resetReadCache:()=>{realtimeEpoch++;invalidateReads();}
+  };
   setTimeout(cycle,3000);
   setInterval(cycle,POLL_MS);
 })();
@@ -34278,6 +34427,11 @@ root.signatureItemPeriodReport={init,render,preset,exportCsv,print};
 #sigSvc98Panel .sig-svc98-line{display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 0;border-bottom:1px solid #e5e7eb}
 #sigSvc98Panel .sig-svc98-line span{flex:1;min-width:0}
 #sigSvc98Panel .sig-svc98-line small{display:block;color:#64748b}
+#sigSvc98Panel .sig-svc98-laundry-line{flex-wrap:wrap;gap:6px}
+#sigSvc98Panel .sig-svc98-laundry-line>span{flex:1 1 105px}
+#sigSvc98Panel .sig-svc98-qty{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font-size:12px;font-weight:600}
+#sigSvc98Panel .sig-svc98-bill .sig-svc98-qty input{width:86px;min-width:0;margin:0;padding:7px 5px;text-align:right;font-size:15px;font-variant-numeric:tabular-nums}
+#sigSvc98Panel .sig-svc98-qty input[aria-invalid="true"]{border:2px solid #b91c1c;background:#fff5f5}
 @media(max-width:760px){#sigSvc98Panel .sig-svc98-grid{grid-template-columns:1fr}}
 </style>
 <script id="fix98-service-outlets">
@@ -34291,21 +34445,417 @@ const $=id=>document.getElementById(id);
 const esc=v=>escapeHtml(String(v??''));
 const money=v=>signatureFNBBillMoney(v);
 let scope='',cart=[],busy=false,customer='',tender='Cash',cashInput='',from='',to='';
+// Invalid/incomplete typed values are retained per cart line, never posted to sales.
+const quantityDrafts=new Map();
 let blocked=false, uncertain=new Map();
+let customerId='', ledgerId='', ledgerFrom='',ledgerTo='',deliveryStatus='Delivered';
+const isLaundry=c=>c?.o?.outletType==='Laundry';
+const customerList=c=>isLaundry(c)?signatureLaundryCustomers101(c.o.laundryCustomers):[];
+const customerAccount=(c,id=customerId)=>customerList(c).find(x=>x.id===id);
+const selectedPrice=(c,i)=>{
+ const override=customerAccount(c)?.rates?.[String(i.id)];
+ return override&&override.unit===signatureLaundryBillingUnit(i,c.o.outletType)?override.lkr/Number(posRate()):Number(i.priceLocal??i.price);
+};
+const collectionKey=c=>'signature_laundry_collection_pending_v1_'+c.p+'_'+c.o.id;
+const creditKey=c=>'signature_laundry_credit_pending_v1_'+c.p+'_'+c.o.id;
+function pendingCredit(c){
+ if(!isLaundry(c)||typeof localStorage==='undefined')return null;
+ try{const raw=localStorage.getItem(creditKey(c));if(!raw)return null;const row=JSON.parse(raw);if(!inScope(c,row)||!signatureLaundryCredit101(row))throw Error('Invalid pending credit invoice');return row;}catch(e){return {invalid:true};}
+}
+function restorePendingCredit(c){
+ const row=pendingCredit(c);if(!row||row.invalid)throw Error('Pending credit invoice cannot be verified.');
+ const old=sales.find(x=>String(x.id)===String(row.id)&&String(x.propertyId)===c.p);
+ if(old){
+  if(old.invoiceNo!==row.invoiceNo||Number(old.total)!==Number(row.total)||old.laundryCustomerId!==row.laundryCustomerId||JSON.stringify(old.items)!==JSON.stringify(row.items)||signatureServiceSaleIsVoided(old))throw Error('Saved credit invoice differs. Accounting review required.');
+ }else{
+  const before=sales.slice();
+  try{sales.push(row);const merged=readArray(STORAGE.sales).filter(x=>String(x?.propertyId??'')!==c.p).concat(sales.filter(x=>String(x.propertyId||'')===c.p));window.signatureFix80Storage.commit([[STORAGE.sales,JSON.stringify(merged)]]);}
+  catch(e){sales.splice(0,sales.length,...before);throw e;}
+ }
+ return row.id;
+}
+const cents101=x=>{const n=Math.round(Number(x)*100);if(!Number.isFinite(Number(x))||!Number.isSafeInteger(n)||Math.abs(n)>99999999999)throw Error('Invalid money amount.');return n;};
+const inScope=(c,x)=>String(x?.propertyId||'')===c.p&&String(x?.outletId||'')===String(c.o.id);
+const creditRows=(c,id,rows=sales)=>rows.filter(s=>inScope(c,s)&&signatureLaundryCredit101(s)&&s.laundryCustomerId===id&&!signatureServiceSaleIsVoided(s));
+const collectionRows=(c,id,rows=payments)=>rows.filter(p=>inScope(c,p)&&p.laundryCollection101===true&&p.laundryCustomerId===id);
+function ledger(c,id,sr=sales,pr=payments){
+ const invoices=creditRows(c,id,sr).slice().sort((a,b)=>String(a.businessDate).localeCompare(String(b.businessDate))||String(a.dateTime).localeCompare(String(b.dateTime))||String(a.id).localeCompare(String(b.id)));
+ const receipts=collectionRows(c,id,pr);
+ const map=new Map();for(const s of invoices){const amount=cents101(s.total);if(amount<=0||map.has(s.id))throw Error('Duplicate or invalid credit invoice; reconcile account.');map.set(s.id,{sale:s,amount,paid:0});}
+ const ids=new Set();
+ for(const p of receipts){
+  if(ids.has(p.id)||p.status!=='Received'||!['Cash','Card','Bank Transfer'].includes(p.method)||!Array.isArray(p.laundryAllocations)||!p.laundryAllocations.length)throw Error('Invalid collection history; reconcile account.');
+  ids.add(p.id);let sum=0;const seen=new Set();
+  for(const a of p.laundryAllocations){const e=map.get(a.saleId);if(!e||seen.has(a.saleId)||!Number.isSafeInteger(a.amountMinor)||a.amountMinor<=0||String(p.businessDate)<String(e.sale.businessDate))throw Error('Invalid invoice allocation; reconcile account.');
+    seen.add(a.saleId);sum+=a.amountMinor;e.paid+=a.amountMinor;if(e.paid>e.amount)throw Error('Overallocated invoice; reconcile account.');}
+  if(sum!==cents101(p.amount)||sum!==cents101(p.settlementAmountLKR))throw Error('Collection amount differs from allocation.');
+ }
+ return {invoices:[...map.values()],receipts,total:[...map.values()].reduce((n,e)=>n+e.amount-e.paid,0)};
+}
+function allocateCredit(l,amount){
+ if(!Number.isSafeInteger(amount)||amount<=0||amount>l.total)throw Error('Payment must be positive and no more than the outstanding balance.');
+ let left=amount;const rows=[];
+ for(const e of l.invoices){const n=Math.min(left,e.amount-e.paid);if(n>0){rows.push({saleId:e.sale.id,amountMinor:n});left-=n;}if(!left)break;}
+ if(left)throw Error('Outstanding balance changed.');return rows;
+}
+function statement(c,id,start,end){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||start>end)throw Error('Choose a valid statement period.');
+ const l=ledger(c,id),events=[];
+ for(const e of l.invoices)events.push({date:e.sale.businessDate,ref:e.sale.invoiceNo,desc:'Laundry credit job',debit:e.amount,credit:0});
+ for(const p of l.receipts)events.push({date:p.businessDate,ref:p.reference,desc:p.method+' receipt'+(p.laundryPeriodInvoiceNo?' / '+p.laundryPeriodInvoiceNo:''),debit:0,credit:cents101(p.amount)});
+ events.sort((a,b)=>String(a.date).localeCompare(String(b.date))||b.debit-a.debit||String(a.ref).localeCompare(String(b.ref)));
+ let balance=events.filter(e=>e.date<start).reduce((n,e)=>n+e.debit-e.credit,0),opening=balance;
+ const rows=events.filter(e=>e.date>=start&&e.date<=end).map(e=>({...e,balance:balance+=e.debit-e.credit}));
+ return {opening,rows,closing:balance,current:l.total};
+}
+function pendingCollection(c){
+ if(!isLaundry(c)||typeof localStorage==='undefined')return null;
+ try{const raw=localStorage.getItem(collectionKey(c));if(!raw)return null;const p=JSON.parse(raw);if(!inScope(c,p)||!p.laundryCollection101)throw Error('Invalid pending collection');return p;}
+ catch(e){return {invalid:true};}
+}
+async function saveCustomer(c,edit=false,rate=false){
+ if(!isLaundry(c)||busy||blocked||cart.length||pendingCollection(c)||!fix47SettingsRequire('settings.outlets')){alert('Finish the active order before editing customer accounts. Outlet settings permission is required.');return;}
+ let a=edit?customerAccount(c,ledgerId||customerId):null;
+ if(edit&&!a){alert('Select a customer first.');return;}
+ const list=customerList(c);
+ if(rate){
+  const items=c.o.posMenu.filter(i=>i.active!==false);
+  if(!items.length){alert('Create Laundry menu items first.');return;}
+  const choice=prompt('Choose item number:\n'+items.map((i,n)=>(n+1)+' — '+i.name+' / '+signatureLaundryBillingUnit(i,'Laundry')).join('\n'),'1');
+  if(choice===null)return;
+  const item=items[Number(choice)-1];if(!item){alert('Select a valid item.');return;}
+  const unit=signatureLaundryBillingUnit(item,'Laundry'),raw=prompt('Customer LKR price per '+unit+' (blank = standard menu price)',a.rates[item.id]?.lkr??'');
+  if(raw===null)return;
+  const rates={...a.rates};if(!raw.trim())delete rates[item.id];else if(!/^\d+(?:\.\d{1,2})?$/.test(raw.trim())||Number(raw)<=0||Number(raw)>10000000){alert('Enter a valid positive LKR price.');return;}else rates[item.id]={unit,lkr:Number(raw)};
+  a={...a,rates};
+ }else{
+  const name=prompt('Company / customer name',a?.name||'');if(name===null||!name.trim())return;
+  if(name.trim().length>100||list.some(x=>x.id!==a?.id&&x.name.toLowerCase()===name.trim().toLowerCase())){alert('Use a unique name (maximum 100 characters).');return;}
+  const contact=prompt('Phone / email / address (optional)',a?.contact||'');if(contact===null)return;
+  const terms=['Cash','15 Days','30 Days','Monthly','Weekly'],choice=prompt('Payment terms:\n1 — Cash\n2 — 15 Days\n3 — 30 Days\n4 — Monthly\n5 — Weekly',String(terms.indexOf(a?.terms||'Monthly')+1));
+  if(choice===null)return;if(!terms[Number(choice)-1]){alert('Select terms 1 to 5.');return;}
+  a={id:a?.id||'lc_'+crypto.randomUUID(),name:name.trim(),contact:contact.slice(0,200),terms:terms[Number(choice)-1],rates:a?.rates||{}};
+ }
+ const all=getPOSOutlets(),outlet=all.find(o=>String(o.id)===String(c.o.id));
+ if(!outlet||context()?.key!==c.key)return;
+ outlet.laundryCustomers=[...list.filter(x=>x.id!==a.id),a];settings.restaurants=all;
+ busy=true;
+ try{if(!await savePOSOutlets()){alert('Customer configuration was saved locally but cloud confirmation failed. Refresh and verify before using it.');return;}
+  const client=initSupabaseClient(),cloudId=await resolveSupabasePropertyId(c.p);
+  if(!client||!cloudId)throw Error('Cloud property unavailable.');
+  const r=await client.from('properties').select('settings_data').eq('id',String(cloudId)).maybeSingle();
+  if(r.error)throw r.error;
+  const saved=signatureLaundryCustomers101(r.data?.settings_data?.restaurants?.find(o=>String(o.id)===String(c.o.id))?.laundryCustomers).find(x=>x.id===a.id);
+  if(!saved||saved.name!==a.name||saved.contact!==a.contact||saved.terms!==a.terms||JSON.stringify(saved.rates)!==JSON.stringify(a.rates))throw Error('Customer data not confirmed in cloud. Refresh and verify before billing.');
+  ledgerId=a.id;alert('Customer account saved.');}
+ catch(e){alert('Customer configuration not confirmed: '+e.message);}
+ finally{busy=false;safeRender();}
+}
+function paymentFingerprint(p){return JSON.stringify([p.id,p.propertyId,p.outletId,p.laundryCustomerId,p.businessDate,p.method,p.amount,p.settlementAmountLKR,p.status,p.reference,p.laundryAllocations,p.laundryPeriodInvoiceId||'']);}
+async function fetchAccount(c,id){
+ const client=initSupabaseClient();if(!client)throw Error('Cloud connection unavailable.');
+ const result={sr:[],pr:[]};
+ for(const [prefix,key] of [['signature_pms_fnb_sale_','sr'],['signature_pms_fnb_payment_','pr']]){
+  for(let offset=0;offset<100000;offset+=200){
+   const r=await client.from('pms_cloud_records').select('storage_key,data').eq('property_id',c.p).eq('data->>laundryCustomerId',id).like('storage_key',prefix+'%').order('storage_key').range(offset,offset+199);
+   if(r.error)throw r.error;const rows=r.data||[];result[key].push(...rows.map(x=>x.data));if(rows.length<200)break;if(offset===99800)throw Error('Account history exceeds pilot limit.');
+  }
+ }
+ if(context()?.key!==c.key)throw Error('Original laundry outlet is no longer selected.');
+ return result;
+}
+function ledgerFingerprint(l){return JSON.stringify([l.invoices.map(e=>[e.sale.id,e.amount,e.paid]).sort(),l.receipts.map(paymentFingerprint).sort()]);}
+function mergeCollectionLocally(c,p){
+ const previous=payments.slice();const i=payments.findIndex(x=>String(x.id)===p.id&&String(x.propertyId)===c.p);
+ if(i>=0&&paymentFingerprint(payments[i])!==paymentFingerprint(p))throw Error('Local collection with same ID differs.');
+ try{
+  if(i<0)payments.push(p);
+  const merged=readArray(STORAGE.payments).filter(x=>String(x?.propertyId??'')!==c.p).concat(payments.filter(x=>String(x.propertyId||'')===c.p));
+  window.signatureFix80Storage.commit([[STORAGE.payments,JSON.stringify(merged)],[collectionKey(c),JSON.stringify(p)]]);
+ }catch(e){payments.splice(0,payments.length,...previous);if(e.fix80Restored===false)blocked=true;throw e;}
+}
+async function syncCollection(c,p){
+ if(context()?.key!==c.key||!inScope(c,p))throw Error('Return to original property/outlet.');
+ const client=initSupabaseClient(),u=await getSupabaseSessionUser();if(!client||!u?.id)throw Error('Cloud session unavailable.');
+ const key='signature_pms_fnb_payment_'+p.id;
+ const read=async()=>{const r=await client.from('pms_cloud_records').select('data').eq('property_id',c.p).eq('storage_key',key).maybeSingle();if(r.error)throw r.error;return r.data?.data;};
+ let existing=await read();
+ if(!existing){
+  const rows=await fetchAccount(c,p.laundryCustomerId);
+  const l=ledger(c,p.laundryCustomerId,rows.sr,rows.pr.filter(x=>x.id!==p.id));
+  const target=p.laundryPeriodInvoiceId?invoiceLedger(l,await periodForCollection(c,p.laundryCustomerId,p.laundryPeriodInvoiceId,client)):l;
+  if(JSON.stringify(allocateCredit(target,cents101(p.amount)))!==JSON.stringify(p.laundryAllocations))throw Error('Cloud balance changed. Do not collect again; accounting review required.');
+  const result=await client.from('pms_cloud_records').insert({property_id:c.p,storage_key:key,data:p,updated_by:u.id,updated_at:new Date().toISOString()});
+  // A lost response or duplicate ID may already have committed. Verify exact immutable row.
+  existing=await read();
+  if(!existing&&result.error)throw result.error;
+ }
+ if(!existing||paymentFingerprint(existing)!==paymentFingerprint(p))throw Error('Exact receipt not confirmed by cloud.');
+ mergeCollectionLocally(c,p);localStorage.removeItem(collectionKey(c));
+ try{logAudit('LAUNDRY_COLLECTION',p.id,p.reference+' '+p.amount,c.p);}catch(e){}
+ return true;
+}
+async function receiveCollection(c,retry=false,periodDocId=''){
+ if(!isLaundry(c)||busy||blocked||!can('pos.settlement'))return;
+ let p=pendingCollection(c);if(retry&&(!p||p.invalid)){alert('Pending collection cannot be verified. Reconcile before collecting.');return;}
+ if(!retry&&p){alert('Retry the pending receipt first. Do not collect again.');return;}
+ busy=true;safeRender();
+ try{
+  if(!retry){
+   const a=customerAccount(c,ledgerId);if(!a)throw Error('Choose a customer.');
+   const date=String(cashierBusinessDate()).slice(0,10),shift=currentCashierShift();if(!shift||cashierClosingForBusinessDate())throw Error('Open a cashier shift first.');
+   const remote=await fetchAccount(c,a.id),l=ledger(c,a.id),cloud=ledger(c,a.id,remote.sr,remote.pr);
+   if(ledgerFingerprint(l)!==ledgerFingerprint(cloud))throw Error('Local and cloud customer balance differ. Refresh and verify before collecting.');
+   const doc=periodDocId?await periodForCollection(c,a.id,periodDocId):null;
+   const target=doc?invoiceLedger(l,doc):l;
+   if(!target.total)throw Error('No outstanding balance.');
+   const raw=prompt((doc?doc.number+' — ':'')+'Amount received (LKR). Outstanding '+money(target.total/100),String(target.total/100));if(raw===null)return;
+   if(!/^\d+(?:\.\d{1,2})?$/.test(raw.trim()))throw Error('Enter a valid LKR amount.');
+   const amount=cents101(raw),alloc=allocateCredit(target,amount);
+   const methodChoice=prompt('Payment method:\n1 — Cash\n2 — Card\n3 — Bank Transfer','1');if(methodChoice===null)return;
+   const method=['Cash','Card','Bank Transfer'][Number(methodChoice)-1];
+   if(!method||(method==='Cash'&&!can('pos.cash'))||(method==='Card'&&!can('pos.card'))||(method==='Bank Transfer'&&!fix47SettingsAllowed('settings.outlets')))throw Error('Payment method not permitted. Bank transfer requires outlet management permission.');
+   const bankRef=method==='Bank Transfer'?prompt('Bank transfer reference (required)',''):'';
+   if(bankRef===null)return;if(method==='Bank Transfer'&&!bankRef.trim())throw Error('Bank transfer reference required.');
+   if(!confirm('Confirm money already received: '+a.name+(doc?' / '+doc.number:'')+' — '+money(amount/100)+' via '+method+'? This settles existing invoices, not new revenue.'))return;
+   if(context()?.key!==c.key)throw Error('Original outlet is no longer selected.');
+   const uid=crypto.randomUUID(),reference='LRC-'+date.replace(/-/g,'')+'-'+uid.slice(0,8).toUpperCase();
+   p={id:'p_laundry101_'+uid,propertyId:c.p,outletId:c.o.id,laundryCustomerId:a.id,laundryCollection101:true,laundryAllocations:alloc,...(doc?{laundryPeriodInvoiceId:doc.id,laundryPeriodInvoiceNo:doc.number}:{}),guestName:a.name,reference,bankReference:bankRef,method,type:'Laundry Account Collection',amount:amount/100,settlementAmountLKR:amount/100,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,businessDate:date,date:localDateTime(),reservationId:null,status:'Received',receivedBy:currentUser.username,cashier:currentUser.username,shiftId:shift.id};
+   mergeCollectionLocally(c,p);
+  }
+  await syncCollection(c,p);alert('Receipt '+p.reference+' confirmed. No new sale created.');
+ }catch(e){alert((pendingCollection(c)?'Receipt saved locally / cloud unconfirmed. Do not collect again. Retry the same receipt. ':'Collection not confirmed. Check payment before retrying. ')+e.message);}
+ finally{busy=false;safeRender();}
+}
+/* FIX104: consolidated Laundry billing. Saved credit service jobs already
+ * accrue revenue through the existing POS/GL pipeline. This register is only
+ * a property/outlet/customer-scoped document registry; never a second sale.
+ * One compare-and-swap row per customer prevents overlapping invoice batches.
+ */
+let periodCache=null;
+const periodKey=(c,id)=>'signature_laundry_billing_v1_'+String(c.o.id).length+'_'+encodeURIComponent(String(c.o.id))+'_'+encodeURIComponent(String(id));
+const periodScope=(c,id)=>c.key+'|'+String(id);
+const periodDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x))&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const periodAssert=(yes,msg)=>{if(!yes)throw Error(msg);};
+const periodSame=(a,b)=>{const sort=x=>Array.isArray(x)?x.map(sort):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sort(x[k])])):x;return JSON.stringify(sort(a))===JSON.stringify(sort(b));};
+function rangeFor(today,weekly,previous=false){
+ periodAssert(periodDate(today),'Invalid business date.');
+ const fmt=d=>d.toISOString().slice(0,10),d=new Date(today+'T00:00:00Z');
+ if(weekly)d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));else d.setUTCDate(1);
+ if(!previous)return {from:fmt(d),to:today};
+ const end=new Date(d);end.setUTCDate(end.getUTCDate()-1);
+ if(weekly)d.setUTCDate(d.getUTCDate()-7);else d.setUTCMonth(d.getUTCMonth()-1);
+ return {from:fmt(d),to:fmt(end)};
+}
+function periodRegister(c,id,data){
+ if(data==null)return {version:1,propertyId:c.p,outletId:String(c.o.id),customerId:id,documents:[]};
+ periodAssert(data.version===1&&String(data.propertyId)===c.p&&String(data.outletId)===String(c.o.id)&&data.customerId===id&&Array.isArray(data.documents),'Invalid invoice register; do not reissue.');
+ const ids=new Set(),numbers=new Set(),jobs=new Set();
+ for(const doc of data.documents){
+  periodAssert(doc&&doc.id&&doc.number&&!ids.has(doc.id)&&!numbers.has(doc.number)&&doc.customerId===id&&doc.propertyId===c.p&&String(doc.outletId)===String(c.o.id)&&periodDate(doc.from)&&periodDate(doc.to)&&doc.from<=doc.to&&Array.isArray(doc.jobs)&&doc.jobs.length,'Invalid saved consolidated invoice.');
+  ids.add(doc.id);numbers.add(doc.number);
+  for(const job of doc.jobs){
+   periodAssert(job.saleId&&!jobs.has(job.saleId)&&periodDate(job.date)&&job.date>=doc.from&&job.date<=doc.to&&Number.isSafeInteger(job.totalMinor)&&job.totalMinor>0&&Number.isSafeInteger(job.paidMinor)&&job.paidMinor>=0&&job.paidMinor<=job.totalMinor,'Duplicate or invalid job reference in invoice register.');
+   jobs.add(job.saleId);
+  }
+  periodAssert(doc.totalMinor===doc.jobs.reduce((n,j)=>n+j.totalMinor,0)&&doc.paidMinor===doc.jobs.reduce((n,j)=>n+j.paidMinor,0),'Saved invoice totals differ from linked jobs.');
+ }
+ return data;
+}
+async function readPeriod(c,id,client=null){
+ periodAssert(isLaundry(c)&&context()?.key===c.key&&customerAccount(c,id),'Select the original Laundry customer.');
+ client=client||initSupabaseClient();periodAssert(client,'Cloud connection unavailable.');
+ const key=periodKey(c,id),q=await client.from('pms_cloud_records').select('data,updated_at').eq('property_id',c.p).eq('storage_key',key).maybeSingle();
+ if(q.error)throw q.error;
+ periodAssert(!q.data||q.data.updated_at,'Missing register version; refresh.');
+ return {key,version:q.data?.updated_at||null,data:periodRegister(c,id,q.data?.data)};
+}
+function invoiceLedger(l,doc){
+ const ids=new Map(doc.jobs.map(j=>[j.saleId,j.totalMinor]));
+ const invoices=l.invoices.filter(e=>ids.has(e.sale.id));
+ periodAssert(invoices.length===ids.size&&invoices.every(e=>e.amount===ids.get(e.sale.id)),'An invoice job is missing or changed; refresh and reconcile.');
+ return {...l,invoices,total:invoices.reduce((n,e)=>n+e.amount-e.paid,0)};
+}
+async function periodForCollection(c,id,docId,client=null){
+ const r=await readPeriod(c,id,client),d=r.data.documents.find(x=>x.id===docId);
+ periodAssert(d,'Saved consolidated invoice unavailable. Load issued invoices again.');
+ return d;
+}
+function billingJobs(c,id,l,register,start,end){
+ periodAssert(periodDate(start)&&periodDate(end)&&start<=end&&end<=String(cashierBusinessDate()).slice(0,10),'Choose valid dates, no later than the current business date.');
+ const used=new Set(register.documents.flatMap(d=>d.jobs.map(j=>j.saleId)));
+ const result=[];
+ for(const e of l.invoices){
+  const s=e.sale,date=String(s.businessDate||'').slice(0,10);
+  if(used.has(s.id)||date<start||date>end)continue;
+  // Jobs awaiting washing/delivery stay on the credit ledger, but cannot yet
+  // be included in a delivered-services invoice.
+  if(s.deliveryStatus&&s.deliveryStatus!=='Delivered')continue;
+  periodAssert(inScope(c,s)&&s.laundryCustomerId===id&&periodDate(date)&&s.invoiceNo,'Invalid job reference.');
+  const snap=signatureTableLKRAccountingSnapshot(s);
+  periodAssert(snap&&cents101(snap.total)===e.amount&&Array.isArray(s.items)&&s.items.length,'Missing or invalid saved tax/line snapshot on '+s.invoiceNo);
+  const items=s.items.map(i=>{
+   const qty=Number(i.qty),price=Number(i.price),lineMinor=cents101(i.lineTotalLKR);
+   periodAssert(i.name&&Number.isFinite(qty)&&qty>0&&Number.isFinite(price)&&price>0&&lineMinor>0,'Invalid saved item on '+s.invoiceNo);
+   return {name:String(i.name),qty,unit:signatureLaundryBillingUnit(i,'Laundry'),priceLKR:price,lineMinor};
+  });
+  const subtotalMinor=cents101(snap.subtotal),serviceMinor=cents101(snap.serviceCharge),taxMinor=cents101(snap.vat);
+  periodAssert(subtotalMinor===items.reduce((n,i)=>n+i.lineMinor,0)&&subtotalMinor+serviceMinor+taxMinor===e.amount,'Invoice breakdown differs from saved total on '+s.invoiceNo);
+  result.push({saleId:s.id,jobNo:s.invoiceNo,date,items,subtotalMinor,serviceMinor,taxMinor,totalMinor:e.amount,paidMinor:e.paid});
+ }
+ return result;
+}
+function makePeriodInvoice(c,a,start,end,jobs,issued,uid){
+ periodAssert(jobs.length>0,'No delivered, unbilled credit jobs in this period.');
+ const sum=k=>jobs.reduce((n,j)=>n+j[k],0),totalMinor=sum('totalMinor'),paidMinor=sum('paidMinor');
+ periodAssert(Number.isSafeInteger(totalMinor)&&totalMinor>0&&Number.isSafeInteger(paidMinor)&&paidMinor>=0&&paidMinor<=totalMinor,'Invalid consolidated total.');
+ const contact=String(a.contact||'');
+ return {id:uid,number:'LBI-'+issued.replace(/-/g,'')+'-'+uid.replace(/-/g,'').slice(0,12).toUpperCase(),propertyId:c.p,outletId:String(c.o.id),customerId:a.id,customerName:a.name,contact,terms:a.terms,from:start,to:end,issued,createdAt:new Date().toISOString(),createdBy:String(currentUser?.username||''),hotelName:String(settings?.propertyName||(typeof settings?.property==='string'?settings.property:settings?.property?.name)||c.o.name),outletName:c.o.name,jobs,subtotalMinor:sum('subtotalMinor'),serviceMinor:sum('serviceMinor'),taxMinor:sum('taxMinor'),totalMinor,paidMinor};
+}
+async function writePeriod(c,id,client,user,base,next,doc){
+ periodRegister(c,id,next);periodAssert(context()?.key===c.key,'Original outlet changed.');
+ const prior=Date.parse(base.version||''),stamp=new Date(Math.max(Date.now(),Number.isFinite(prior)?prior+1:0)).toISOString(),payload={data:next,updated_by:user.id,updated_at:stamp};
+ let err=null;
+ try{
+  if(base.version){
+   const r=await client.from('pms_cloud_records').update(payload).eq('property_id',c.p).eq('storage_key',base.key).eq('updated_at',base.version).select('data,updated_at').maybeSingle();
+   if(r.error||!r.data)err=r.error||Error('Register version changed.');
+  }else{
+   const r=await client.from('pms_cloud_records').insert({property_id:c.p,storage_key:base.key,...payload});
+   if(r.error)err=r.error;
+  }
+ }catch(e){err=e;}
+ // A lost network response may already have committed. Read exact document,
+ // never append again blindly. Any concurrent update must use a new read.
+ const verified=await readPeriod(c,id,client),found=verified.data.documents.find(x=>x.id===doc.id);
+ if(found&&periodSame(found,doc))return verified;
+ if(err)throw Error('Invoice not confirmed. Load issued invoices before trying again. '+(err.message||err));
+ throw Error('Invoice not confirmed. Load issued invoices; do not reissue until verified.');
+}
+async function loadPeriod(c,issue=false){
+ if(!isLaundry(c)||busy||blocked||!can('pos.request_bill')||pendingCollection(c)||pendingCredit(c)||uncertain.has(c.key))return;
+ const a=customerAccount(c,ledgerId);if(!a){alert('Choose a customer account.');return;}
+ if(issue&&(!can('pos.settlement')||!fix47SettingsAllowed('settings.outlets'))){alert('Outlet management and settlement permissions are required to issue a consolidated invoice.');return;}
+ const priorScope=periodScope(c,a.id),start=ledgerFrom,end=ledgerTo;
+ busy=true;safeRender();
+ try{
+  const client=initSupabaseClient(),u=await getSupabaseSessionUser();periodAssert(client&&u?.id,'Cloud session unavailable.');
+  let base=await readPeriod(c,a.id,client);
+  periodCache={key:priorScope,data:base.data};
+  if(!issue)return;
+  const remote=await fetchAccount(c,a.id),cloud=ledger(c,a.id,remote.sr,remote.pr),local=ledger(c,a.id);
+  periodAssert(ledgerFingerprint(cloud)===ledgerFingerprint(local),'Local and cloud account balances differ. Refresh and verify first.');
+  const jobs=billingJobs(c,a.id,cloud,base.data,start,end);
+  const issued=String(cashierBusinessDate()).slice(0,10);
+  if(!jobs.length){alert('No delivered, unbilled credit jobs in the selected dates. Use Load Issued Invoices to reprint an existing bill.');return;}
+  const doc=makePeriodInvoice(c,a,start,end,jobs,issued,crypto.randomUUID());
+  if(!confirm('Issue ONE consolidated invoice to '+a.name+' for '+jobs.length+' delivered jobs?\nTotal: '+money(doc.totalMinor/100)+'\nAlready collected: '+money(doc.paidMinor/100)+'\nBalance at issue: '+money((doc.totalMinor-doc.paidMinor)/100)+'\nNo extra revenue or payment will be recorded.'))return;
+  periodAssert(context()?.key===c.key&&ledgerId===a.id,'Original account changed.');
+  const latest=await readPeriod(c,a.id,client);
+  periodAssert(latest.version===base.version&&periodSame(latest.data,base.data),'Another invoice was issued while confirming. Load issued invoices again.');
+  const fresh=await fetchAccount(c,a.id),freshLedger=ledger(c,a.id,fresh.sr,fresh.pr);
+  periodAssert(ledgerFingerprint(freshLedger)===ledgerFingerprint(cloud)&&periodSame(billingJobs(c,a.id,freshLedger,latest.data,start,end),jobs),'Jobs or payments changed. Refresh and review before issuing.');
+  const next={...latest.data,documents:[...latest.data.documents,doc]};
+  base=await writePeriod(c,a.id,client,u,latest,next,doc);
+  periodCache={key:priorScope,data:base.data};
+  try{logAudit('LAUNDRY_CONSOLIDATED_INVOICE',doc.id,doc.number+' '+money(doc.totalMinor/100),c.p);}catch(e){}
+  alert('Consolidated invoice '+doc.number+' issued. Use Print / PDF in Issued Invoices.');
+ }catch(e){periodCache=null;alert('Laundry billing: '+(e?.message||String(e)));}
+ finally{busy=false;safeRender();}
+}
+function periodInvoiceHTML(d){
+ const fmt=n=>esc(money(n/100)),rows=d.jobs.map(j=>'<tr><td>'+esc(j.date)+'</td><td>'+esc(j.jobNo)+'</td><td>'+j.items.map(i=>esc(i.name)+' · '+esc(signatureLaundryQtyText(i.qty,i.unit))+' '+esc(i.unit)+' @ '+esc(money(i.priceLKR))).join('<br>')+'</td><td class="r">'+fmt(j.subtotalMinor)+'</td><td class="r">'+fmt(j.serviceMinor)+'</td><td class="r">'+fmt(j.taxMinor)+'</td><td class="r">'+fmt(j.totalMinor)+'</td></tr>').join('');
+ return '<!doctype html><html><head><meta charset="utf-8"><title>'+esc(d.number)+'</title><style>@page{size:A4;margin:13mm}body{font:12px Arial;color:#1b3027;margin:20px}h1{font-size:24px;margin:0}h2{font-size:19px;margin:12px 0}.head{border-bottom:2px solid #22543d;padding-bottom:10px;margin-bottom:14px}table{width:100%;border-collapse:collapse;font-size:11px}td,th{padding:7px 5px;border-bottom:1px solid #d1d5db;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#eef3f1}.r{text-align:right;white-space:nowrap}.summary{margin-top:15px;line-height:1.8;text-align:right}.muted{color:#53615b;font-size:11px}@media print{button{display:none}body{margin:0}tr{break-inside:avoid}thead{display:table-header-group}}</style></head><body><button type="button" onclick="window.print()">Print / Save PDF</button><div class="head"><h1>'+esc(d.hotelName)+'</h1><h2>Laundry Credit Invoice</h2><strong>'+esc(d.number)+'</strong><p>Issued: '+esc(d.issued)+' | Service period: '+esc(d.from)+' to '+esc(d.to)+'</p></div><h3>Bill to: '+esc(d.customerName)+'</h3><p>'+esc(d.contact||'')+'<br>Billing terms: '+esc(d.terms)+'</p><table><thead><tr><th>Date</th><th>Job reference</th><th>Service / quantity / rate</th><th class="r">Net</th><th class="r">SC</th><th class="r">VAT</th><th class="r">Total</th></tr></thead><tbody>'+rows+'</tbody></table><div class="summary">Subtotal: <strong>'+fmt(d.subtotalMinor)+'</strong><br>Service charge: '+fmt(d.serviceMinor)+'<br>VAT: '+fmt(d.taxMinor)+'<br><strong>Invoice total: '+fmt(d.totalMinor)+'</strong><br>Payments received at issue: '+fmt(d.paidMinor)+'<br><strong>Balance due at issue: '+fmt(d.totalMinor-d.paidMinor)+'</strong></div><p class="muted">Consolidated bill for the linked delivered Laundry credit jobs. Each job is counted once. Subsequent receipts appear on the customer account statement.</p></body></html>';
+}
+function periodPrint(c,index){
+ if(!can('pos.request_bill')||context()?.key!==c.key||periodCache?.key!==periodScope(c,ledgerId))return;
+ const d=periodCache.data.documents[index];if(!d)return;
+ try{
+  const tab=window.open('','_blank');if(!tab)throw Error('Allow browser pop-ups to print the invoice.');
+  tab.document.write(periodInvoiceHTML(d));tab.document.close();
+ }catch(e){alert(e.message);}
+}
+function periodHTML(c,disabled){
+ if(!customerAccount(c,ledgerId))return '';
+ const cached=periodCache?.key===periodScope(c,ledgerId)?periodCache.data:null;
+ const issueOK=can('pos.settlement')&&fix47SettingsAllowed('settings.outlets');
+ const disabledAttr=disabled?'disabled':'';
+ let rows='';
+ if(cached){
+  let l;try{l=ledger(c,ledgerId);}catch(e){}
+  rows=cached.documents.map((d,i)=>{
+   let balance=null,status='Refresh required';try{if(l){balance=invoiceLedger(l,d).total;status=balance===0?'Paid':balance===d.totalMinor?'Unpaid':'Part Paid';}}catch(e){}
+   return '<tr><td>'+esc(d.number)+'</td><td>'+esc(d.from)+' – '+esc(d.to)+'</td><td>'+d.jobs.length+'</td><td>'+money(d.totalMinor/100)+'</td><td>'+(balance===null?'—':money(balance/100))+'</td><td>'+esc(status)+'</td><td><button class="btn btn-secondary btn-small" data-lc-period-print="'+i+'">Print / PDF</button> '+(balance>0&&can('pos.settlement')?'<button class="btn btn-primary btn-small" data-lc-period-pay="'+i+'" '+disabledAttr+'>Receive</button>':'')+'</td></tr>';
+  }).join('');
+ }
+ return '<div class="section-header" style="margin-top:16px"><h4>Weekly / Monthly Credit Invoices</h4></div><div class="toolbar"><button class="btn btn-secondary btn-small" id="lcWeek" '+disabledAttr+'>This Week</button><button class="btn btn-secondary btn-small" id="lcLastWeek" '+disabledAttr+'>Last Week</button><button class="btn btn-secondary btn-small" id="lcMonth" '+disabledAttr+'>This Month</button><button class="btn btn-secondary btn-small" id="lcLastMonth" '+disabledAttr+'>Last Month</button><button class="btn btn-secondary btn-small" id="lcLoadPeriod" '+disabledAttr+'>Load Issued Invoices</button>'+(issueOK?'<button class="btn btn-primary btn-small" id="lcIssuePeriod" '+disabledAttr+'>Issue Consolidated Invoice</button>':'')+'</div><p style="font-size:12px;color:#64748b">Uses the From / To dates above. Only delivered, unbilled credit jobs are included; no duplicate sale is posted.</p>'+(cached?'<div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Service period</th><th>Jobs</th><th>Total</th><th>Current balance</th><th>Status</th><th>Action</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="7">No issued invoices.</td></tr>')+'</tbody></table></div>':'');
+}
+
+function ledgerHTML(c,disabled){
+ if(!isLaundry(c)||!can('pos.request_bill'))return '';
+ const customers=customerList(c),a=customerAccount(c,ledgerId),pending=pendingCollection(c);
+ let content='';
+ if(a)try{
+  const l=ledger(c,a.id),st=statement(c,a.id,ledgerFrom,ledgerTo);
+  content='<div class="report-line"><strong>Outstanding (all dates)</strong><strong>'+money(l.total/100)+'</strong></div><div class="toolbar"><label>From <input type="date" id="lcFrom" value="'+esc(ledgerFrom)+'"></label><label>To <input type="date" id="lcTo" value="'+esc(ledgerTo)+'"></label><button class="btn btn-secondary btn-small" id="lcStatement">Print / PDF Statement</button><button class="btn btn-primary btn-small" id="lcReceive" '+(disabled||!can('pos.settlement')||!l.total?'disabled':'')+'>Receive Payment</button></div>'+
+  '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Details</th><th>Charge</th><th>Payment</th><th>Balance</th></tr></thead><tbody><tr><td colspan="5">Opening balance</td><td>'+money(st.opening/100)+'</td></tr>'+st.rows.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(e.ref)+'</td><td>'+esc(e.desc)+'</td><td>'+money(e.debit/100)+'</td><td>'+money(e.credit/100)+'</td><td>'+money(e.balance/100)+'</td></tr>').join('')+'<tr><td colspan="5"><strong>Closing balance</strong></td><td><strong>'+money(st.closing/100)+'</strong></td></tr></tbody></table></div>';
+ }catch(e){content='<p role="alert">'+esc(e.message)+'</p>';}
+ return '<div class="section-header" style="margin-top:20px"><h4>Customer Accounts &amp; Statements</h4></div><div class="toolbar"><select id="lcLedger"><option value="">Select customer account</option>'+customers.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===ledgerId?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select>'+
+ (fix47SettingsAllowed('settings.outlets')?'<button class="btn btn-secondary btn-small" id="lcAdd" '+(disabled?'disabled':'')+'>+ Customer</button><button class="btn btn-secondary btn-small" id="lcEdit" '+(disabled||!a?'disabled':'')+'>Edit Customer</button><button class="btn btn-secondary btn-small" id="lcRates" '+(disabled||!a?'disabled':'')+'>Customer Rate</button>':'')+'</div>'+
+ (pending?'<p role="alert">Collection receipt awaiting confirmation. Do not collect again.</p><button class="btn btn-secondary" id="lcRetry" '+(busy||pending.invalid?'disabled':'')+'>Retry Saved Receipt</button>':'')+content+periodHTML(c,disabled);
+}
+function printStatement(c){
+ const a=customerAccount(c,ledgerId);if(!a||!can('pos.request_bill'))return;
+ try{const st=statement(c,a.id,ledgerFrom,ledgerTo),w=window.open('','_blank');if(!w)throw Error('Allow browser pop-ups.');
+ w.document.write('<html><head><title>Customer Statement</title><style>body{font:13px Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #aaa;padding:8px;text-align:left}h1{font-size:22px}@media print{button{display:none}}</style></head><body><h1>'+esc(settings.property||c.o.name)+'</h1><h2>Laundry Customer Statement</h2><p>'+esc(a.name)+' · '+esc(a.contact)+' · '+esc(a.terms)+'</p><p>'+esc(ledgerFrom)+' to '+esc(ledgerTo)+'</p><table><thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Debit (LKR)</th><th>Credit (LKR)</th><th>Balance (LKR)</th></tr></thead><tbody><tr><td colspan="5">Opening balance</td><td>'+money(st.opening/100)+'</td></tr>'+st.rows.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(e.ref)+'</td><td>'+esc(e.desc)+'</td><td>'+money(e.debit/100)+'</td><td>'+money(e.credit/100)+'</td><td>'+money(e.balance/100)+'</td></tr>').join('')+'<tr><td colspan="5">Closing balance</td><td>'+money(st.closing/100)+'</td></tr></tbody></table><p>This is a statement of existing invoices and receipts, not a new invoice.</p><button onclick="window.print()">Print / Save PDF</button></body></html>');w.document.close();
+ }catch(e){alert(e.message);}
+}
+async function changeDelivery(c,s){
+ if(!isLaundry(c)||!inScope(c,s)||signatureServiceSaleIsVoided(s)||busy||blocked||uncertain.has(c.key)||pendingCredit(c)||pendingCollection(c)||!can('pos.edit_quantity'))return;
+ const statuses=['Received','Ready for Delivery','Delivered'],choice=prompt('Delivery status:\n1 — Received\n2 — Ready for Delivery\n3 — Delivered',String(Math.max(0,statuses.indexOf(s.deliveryStatus||'Delivered'))+1));
+ if(choice===null)return;const next=statuses[Number(choice)-1];if(!next){alert('Select 1, 2 or 3.');return;}
+ busy=true;
+ const previous=s.deliveryStatus,prevAt=s.deliveryUpdatedAt;let saved=false;
+ try{
+  s.deliveryStatus=next;s.deliveryUpdatedAt=new Date().toISOString();
+  const merged=readArray(STORAGE.sales).filter(x=>String(x?.propertyId??'')!==c.p).concat(sales.filter(x=>String(x.propertyId||'')===c.p));
+  window.signatureFix80Storage.commit([[STORAGE.sales,JSON.stringify(merged)]]);saved=true;
+  if(!await window.signatureFnbTransactionCloud.publishForSale(s.id)){uncertain.set(c.key,s.id);alert('Delivery status saved locally. Retry same invoice sync.');}
+ }catch(e){if(saved){uncertain.set(c.key,s.id);alert('Delivery status saved locally; retry the same invoice sync. '+e.message);}else{s.deliveryStatus=previous;s.deliveryUpdatedAt=prevAt;alert('Delivery status not confirmed: '+e.message);}}
+ finally{busy=false;safeRender();}
+}
 const property=()=>String(currentPropertyId||'');
 const current=()=>getCurrentPOSOutlet();
 const can=right=>!!currentUser&&canAccessPage('pos')&&hasActionPermission(right);
 const allowed=()=>can('pos.add_items')&&can('pos.settlement');
 const context=()=>{const o=current();return o&&signatureServiceOutletType(o.outletType)?{p:property(),o,key:property()+':'+o.id}:null;};
-const reset=()=>{cart=[];customer='';tender='Cash';cashInput='';};
+const reset=()=>{cart=[];quantityDrafts.clear();customer='';customerId='';tender='Cash';cashInput='';deliveryStatus='Delivered';};
 const normalReceipt=(s)=>String(s.propertyId||'')===property()&&signatureIsServiceSale(s);
+function validQuantity(qty,unit){
+ if(!Number.isFinite(qty)||qty<=0||qty>1000)return false;
+ return unit==='KG'?Math.abs(qty*1000-Math.round(qty*1000))<1e-7:Number.isSafeInteger(qty);
+}
+function quantityError(unit){return unit==='KG'?'Enter weight from 0.001 to 1000 KG (up to 3 decimals).':'Enter a whole quantity from 1 to 1000 PCS.';}
+function parseLaundryQuantity(raw,unit){
+ const value=String(raw).trim();
+ const pattern=unit==='KG'?/^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})$/:/^\d+$/;
+ const qty=Number(value);
+ return pattern.test(value)&&validQuantity(qty,unit)?qty:null;
+}
+function readWeight(label,initial){
+ const raw=prompt(label,signatureLaundryQtyText(initial,'KG'));
+ if(raw===null)return null;
+ const value=String(raw).trim(),qty=Number(value);
+ if(!/^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})$/.test(value)||!validQuantity(qty,'KG')){alert('Enter a weight from 0.001 to 1000 KG (up to 3 decimal places).');return null;}
+ return qty;
+}
 function calculate(items,rate,cfg){
  if(!Number.isFinite(rate)||rate<=0)throw Error('Invalid property posting rate.');
  if(!Array.isArray(items)||!items.length||items.length>100)throw Error('Add at least one service item (maximum 100).');
  let subtotal=0;
  const lines=items.map(i=>{
   const qty=Number(i.qty),price=Number(i.price),unit=price*rate;
-  if(!i.id||!i.name||!Number.isSafeInteger(qty)||qty<1||qty>1000||!Number.isFinite(unit)||unit<=0)throw Error('Invalid service quantity or price.');
+  if(!i.id||!i.name||!validQuantity(qty,signatureLaundryBillingUnit(i,i.outletType))||!Number.isFinite(unit)||unit<=0)throw Error('Invalid service quantity or price.');
   // Preserve existing menu FX conversion and round each line once, in LKR cents.
   const amount=Math.round(unit*qty*100);
   if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Invalid service line amount.');
@@ -34335,12 +34885,26 @@ function currentItems(c){
  return cart.map(i=>{
   const item=c.o.posMenu.find(m=>String(m.id)===String(i.id)&&m.active!==false);
   if(!item)throw Error('A selected service item is no longer active. Clear and reselect.');
-  const price=Number(item.priceLocal??item.price);
+  const price=selectedPrice(c,item);
   if(price!==i.price||String(item.name)!==i.name)throw Error('A service price or name changed. Clear and reselect.');
+  if(signatureLaundryBillingUnit(item,c.o.outletType)!==String(i.billingUnit||''))throw Error('A laundry billing unit changed. Clear and reselect.');
   return {...i,category:String(item.category||c.o.outletType),outletId:c.o.id,outletName:c.o.name,outletType:c.o.outletType};
  });
 }
-const getBill=c=>calculate(currentItems(c),Number(posRate()),signatureGetTaxConfig());
+const getBill=c=>{
+ if(quantityDrafts.size){const i=cart.find(x=>quantityDrafts.has(x.id));throw Error(i?i.name+': '+quantityError(i.billingUnit):'Complete the quantity fields.');}
+ return calculate(currentItems(c),Number(posRate()),signatureGetTaxConfig());
+};
+function totalsHTML(bill){return bill?'<div class="report-line"><span>Subtotal</span><strong>'+money(bill.subtotal)+'</strong></div><div class="report-line"><span>Service charge</span><strong>'+money(bill.serviceCharge)+'</strong></div><div class="report-line"><span>VAT</span><strong>'+money(bill.tax)+'</strong></div><div class="report-line"><strong>Total</strong><strong>'+money(bill.total)+'</strong></div>':'';}
+function focusQty(index){const node=$('svc105Qty'+index);if(node&&!node.disabled){node.focus?.();node.select?.();}}
+function laundryQuantityHTML(i,n,disable){
+ const kg=i.billingUnit==='KG';const invalid=quantityDrafts.has(i.id),value=invalid?quantityDrafts.get(i.id):signatureLaundryQtyText(i.qty,i.billingUnit);
+ const edit=disable||!can('pos.edit_quantity');
+ return (kg?'':'<button type="button" aria-label="Decrease quantity" class="btn btn-secondary btn-small" data-svc-minus="'+n+'" '+(edit?'disabled':'')+'>−</button>')+
+ '<label class="sig-svc98-qty"><input id="svc105Qty'+n+'" aria-label="'+esc(i.name+' quantity in '+i.billingUnit)+'" type="text" inputmode="'+(kg?'decimal':'numeric')+'" maxlength="12" autocomplete="off" spellcheck="false" placeholder="'+(kg?'0.000':'Qty')+'" value="'+esc(value)+'" aria-invalid="'+invalid+'" '+(edit?'disabled':'')+'>'+i.billingUnit+'</label>'+
+ (kg?'':'<button type="button" aria-label="Increase quantity" class="btn btn-secondary btn-small" data-svc-plus="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'>+</button>')+
+ '<button type="button" aria-label="Remove item" class="btn btn-secondary btn-small" data-svc-remove="'+n+'" '+(edit?'disabled':'')+'>×</button>';
+}
 function selectionChange(){
  if(busy||blocked)return false;
  if(cart.length&&!confirm('Discard this unpaid service order?'))return false;
@@ -34377,47 +34941,100 @@ window.signatureAddServiceOutlet98=async function(){
 };
 function render(){
  const host=$('sigSvc98Panel'),pos=$('pos');if(!host||!pos)return;
- const c=context();
+ const c=context(),priorScope=scope;
  pos.classList.toggle('sig-svc98-mode',!!c);
  host.hidden=!c;
  if(!c){if($('posOutlet')?.dataset.svc98Locked==='1'){$('posOutlet').disabled=false;delete $('posOutlet').dataset.svc98Locked;}if(scope&&!busy&&!blocked){reset();scope='';}return;}
  if(scope!==c.key){
   if(busy||blocked){host.innerHTML='<p>Service transaction in progress. Return to its original property and outlet.</p>';return;}
-  reset();scope=c.key;from=to=String(cashierBusinessDate()||localDateString()).slice(0,10);
+  reset();scope=c.key;from=to=String(cashierBusinessDate()||localDateString()).slice(0,10);ledgerId='';periodCache=null;ledgerFrom=from.slice(0,7)+'-01';ledgerTo=from;
  }
+ const oldActive=document.activeElement,focusId=oldActive?.id||'',keepFocus=/^svc105Qty\d+$/.test(focusId)&&priorScope===c.key,focusStart=oldActive?.selectionStart,focusEnd=oldActive?.selectionEnd;
  let bill=null,error='';try{if(cart.length)bill=getBill(c);}catch(e){error=e.message;}
  const available=c.o.posMenu.filter(i=>i.active!==false&&Number(i.priceLocal??i.price)>0);
  const showReceipt=can('pos.request_bill');
  const dates=normalReceiptRows(c);
  const total=dates.filter(s=>!signatureServiceSaleIsVoided(s)).reduce((a,s)=>a+Number(s.total||0),0);
+ const pendingDeliveries=isLaundry(c)&&showReceipt?(sales||[]).filter(s=>inScope(c,s)&&normalReceipt(s)&&!signatureServiceSaleIsVoided(s)&&['Received','Ready for Delivery'].includes(s.deliveryStatus)).sort((a,b)=>String(a.businessDate).localeCompare(String(b.businessDate))):[];
+ const deliveryHTML=pendingDeliveries.length?'<h4 style="margin-top:16px">Pending deliveries (all dates)</h4><div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Status</th><th>Action</th></tr></thead><tbody>'+pendingDeliveries.map((s,n)=>'<tr><td>'+esc(s.invoiceNo)+'</td><td>'+esc(s.customerName)+'</td><td>'+esc(s.deliveryStatus)+'</td><td><button class="btn btn-secondary btn-small" data-svc-pending-delivery="'+n+'">Update</button></td></tr>').join('')+'</tbody></table></div>':'';
  const serviceRows=new Map();
  for(const s of dates.filter(s=>!signatureServiceSaleIsVoided(s)))for(const i of s.items||[]){
-  const k=String(i.id||i.name),r=serviceRows.get(k)||{name:i.name,qty:0,net:0};
+  const unit=signatureLaundryBillingUnit(i,s.outletType);
+  const k=JSON.stringify([String(i.id||i.name),unit]),r=serviceRows.get(k)||{name:i.name,unit,qty:0,net:0};
   r.qty+=Number(i.qty||0);r.net+=Number(i.lineTotalLKR||0);serviceRows.set(k,r);
  }
- const itemsReport=showReceipt&&canAccessPage('reports')&&canAccessReport('fnb_menu_item_sales')&&serviceRows.size?'<h4 style="margin-top:16px">Service item summary · selected dates</h4><div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Revenue before tax / service charge</th></tr></thead><tbody>'+[...serviceRows.values()].map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.qty+'</td><td>'+money(r.net)+'</td></tr>').join('')+'</tbody></table></div>':'';
- const pending=uncertain.get(c.key)||'';
- const disable=busy||blocked||!!pending;
+ const itemsReport=showReceipt&&canAccessPage('reports')&&canAccessReport('fnb_menu_item_sales')&&serviceRows.size?'<h4 style="margin-top:16px">Service item summary · selected dates</h4><div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty</th><th>Revenue before tax / service charge</th></tr></thead><tbody>'+[...serviceRows.values()].map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+esc(signatureLaundryQtyText(r.qty,r.unit)+(r.unit?' '+r.unit:''))+'</td><td>'+money(r.net)+'</td></tr>').join('')+'</tbody></table></div>':'';
+ const creditPending=pendingCredit(c),pending=uncertain.get(c.key)||(creditPending?.id||'');
+ const disable=busy||blocked||!!pending||!!pendingCollection(c)||!!creditPending;
+ if(creditPending?.invalid)blocked=true;
  if($('posOutlet')){if(disable){$('posOutlet').disabled=true;$('posOutlet').dataset.svc98Locked='1';}else if($('posOutlet').dataset.svc98Locked==='1'){$('posOutlet').disabled=false;delete $('posOutlet').dataset.svc98Locked;}}
  host.innerHTML='<div class="section-header"><div><h3>'+esc(c.o.name)+'</h3><p style="margin:3px 0;color:#64748b">Select service items and settle directly. No table or kitchen/bar ticket is created.</p></div></div>'+
- '<div class="sig-svc98-grid"><div><h4>Services</h4><div class="sig-svc98-items">'+(available.length?available.map((i,n)=>'<button type="button" class="btn btn-secondary" data-svc-add="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'><strong>'+esc(i.name)+'</strong><span>'+esc(posMoney(i.priceLocal??i.price))+'</span></button>').join(''):'<p>No priced items. Add items under Settings → Restaurant Menu Management.</p>')+'</div></div>'+
- '<div class="sig-svc98-bill"><h4>Order / Bill</h4><label for="svc98Customer">Customer name (optional)</label><input id="svc98Customer" maxlength="100" value="'+esc(customer)+'" '+(disable?'disabled':'')+'>'+
- (cart.length?cart.map((i,n)=>'<div class="sig-svc98-line"><span><strong>'+esc(i.name)+'</strong><small>'+esc(posMoney(i.price))+' each</small></span><button type="button" class="btn btn-secondary btn-small" data-svc-minus="'+n+'" '+(disable||!can('pos.edit_quantity')?'disabled':'')+'>−</button><b>'+i.qty+'</b><button type="button" class="btn btn-secondary btn-small" data-svc-plus="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'>+</button></div>').join(''):'<p>No items selected.</p>')+
- (bill?'<div class="report-line"><span>Subtotal</span><strong>'+money(bill.subtotal)+'</strong></div><div class="report-line"><span>Service charge</span><strong>'+money(bill.serviceCharge)+'</strong></div><div class="report-line"><span>VAT</span><strong>'+money(bill.tax)+'</strong></div><div class="report-line"><strong>Total</strong><strong>'+money(bill.total)+'</strong></div>':'')+
- '<label for="svc98Tender">Payment method</label><select id="svc98Tender" '+(disable?'disabled':'')+'>'+['Cash','Card','Split'].map(m=>'<option '+(m===tender?'selected':'')+'>'+m+'</option>').join('')+'</select>'+
+ '<div class="sig-svc98-grid"><div><h4>Services</h4><div class="sig-svc98-items">'+(available.length?available.map((i,n)=>'<button type="button" class="btn btn-secondary" data-svc-add="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'><strong>'+esc(i.name)+'</strong><span>'+esc(posMoney(selectedPrice(c,i)))+(c.o.outletType==='Laundry'?' / '+signatureLaundryBillingUnit(i,c.o.outletType):'')+'</span></button>').join(''):'<p>No priced items. Add items under Settings → Restaurant Menu Management.</p>')+'</div></div>'+
+ '<div class="sig-svc98-bill"><h4>Order / Bill</h4>'+
+ (isLaundry(c)?'<label for="lcCustomer">Customer account (optional for cash)</label><select id="lcCustomer" '+(disable?'disabled':'')+'><option value="">Walk-In</option>'+customerList(c).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===customerId?'selected':'')+'>'+esc(x.name)+' · '+esc(x.terms)+'</option>').join('')+'</select><label for="lcDelivery">Delivery status (invoiced jobs)</label><select id="lcDelivery" '+(disable?'disabled':'')+'>'+['Received','Ready for Delivery','Delivered'].map(x=>'<option '+(x===deliveryStatus?'selected':'')+'>'+x+'</option>').join('')+'</select>':'')+
+ '<label for="svc98Customer">Customer name (optional)</label><input id="svc98Customer" maxlength="100" value="'+esc(customer)+'" '+(disable||!!customerId?'disabled':'')+'>'+
+ (cart.length?cart.map((i,n)=>'<div class="sig-svc98-line'+(isLaundry(c)?' sig-svc98-laundry-line':'')+'"><span><strong>'+esc(i.name)+'</strong><small>'+esc(posMoney(i.price))+(i.billingUnit?' / '+i.billingUnit:' each')+'</small></span>'+
+ (isLaundry(c)?laundryQuantityHTML(i,n,disable):'<button type="button" class="btn btn-secondary btn-small" data-svc-minus="'+n+'" '+(disable||!can('pos.edit_quantity')?'disabled':'')+'>−</button><b>'+i.qty+'</b><button type="button" class="btn btn-secondary btn-small" data-svc-plus="'+n+'" '+(disable||!can('pos.add_items')?'disabled':'')+'>+</button>')+'</div>').join(''):'<p>No items selected.</p>')+
+ '<div id="svc105Totals">'+totalsHTML(bill)+'</div>'+
+ '<label for="svc98Tender">Payment method</label><select id="svc98Tender" '+(disable?'disabled':'')+'>'+(['Cash','Card','Split',...(isLaundry(c)&&customerAccount(c)?.terms!=='Cash'&&customerAccount(c)?['Credit']:[])]).map(m=>'<option '+(m===tender?'selected':'')+'>'+m+'</option>').join('')+'</select>'+
  (tender==='Split'?'<label for="svc98Cash">Cash amount (LKR)</label><input id="svc98Cash" type="number" min="0.01" step="0.01" value="'+esc(cashInput)+'" '+(disable?'disabled':'')+'><div id="svc98CardDue"></div>':'')+
- '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn btn-secondary" id="svc98Clear" '+(!cart.length||disable||!can('pos.edit_quantity')?'disabled':'')+'>Clear</button><button type="button" class="btn btn-primary" id="svc98Pay" '+(!bill||error||disable||!allowed()?'disabled':'')+'>Pay &amp; Save Invoice</button></div>'+
- (error?'<p role="alert" style="color:#b91c1c">'+esc(error)+'</p>':'')+
+ '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn btn-secondary" id="svc98Clear" '+(!cart.length||disable||!can('pos.edit_quantity')?'disabled':'')+'>Clear</button><button type="button" class="btn btn-primary" id="svc98Pay" '+(!bill||error||disable||!allowed()?'disabled':'')+'>'+(tender==='Credit'?'Save Credit Job':'Pay &amp; Save Invoice')+'</button></div>'+
+ '<p id="svc105QuantityError" role="alert" style="color:#b91c1c;margin:8px 0" '+(error?'':'hidden')+'>'+esc(error)+'</p>'+
  (pending?'<p role="alert">Invoice saved locally; cloud sync unconfirmed. Do not take payment again.</p><button class="btn btn-secondary" id="svc98Retry" '+(busy?'disabled':'')+'>Retry same invoice sync</button>':'')+
  (blocked?'<p role="alert">Storage rollback uncertain. Stop and reconcile before any further payment.</p>':'')+'</div></div>'+
- (showReceipt?'<div class="section-header" style="margin-top:20px"><h4>Service invoices</h4><strong>Non-voided total: '+money(total)+'</strong></div><div class="toolbar"><label>From <input id="svc98From" type="date" value="'+esc(from)+'"></label><label>To <input id="svc98To" type="date" value="'+esc(to)+'"></label></div><div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Business date</th><th>Customer</th><th>Method</th><th>Total (LKR)</th><th>Action</th></tr></thead><tbody>'+ (dates.length?dates.map((s,n)=>'<tr><td>'+esc(s.invoiceNo)+(signatureServiceSaleIsVoided(s)?' · VOIDED':'')+'</td><td>'+esc(s.businessDate)+'</td><td>'+esc(s.customerName||'Walk-In')+'</td><td>'+esc(s.paymentMethod)+'</td><td>'+money(s.total)+'</td><td><button class="btn btn-secondary btn-small" data-svc-view="'+n+'">View / PDF</button> '+(!signatureServiceSaleIsVoided(s)&&can('pos.settlement')?'<button class="btn btn-secondary btn-small" data-svc-sync="'+n+'" '+(disable?'disabled':'')+'>Sync</button> ':'')+(!signatureServiceSaleIsVoided(s)&&can('pos.void')&&can('pos.refund')?'<button class="btn btn-danger btn-small" data-svc-void="'+n+'">Void / Refund</button>':'')+'</td></tr>').join(''):'<tr><td colspan="6">No service invoices for this date range.</td></tr>')+'</tbody></table></div>':'')+
- itemsReport+'<p style="color:#64748b;font-size:12px">Receipts use the browser print/PDF dialog. Revenue and payments follow the existing Daily Revenue and Daily Payments posting workflow.</p>';
+ (showReceipt?'<div class="section-header" style="margin-top:20px"><h4>Service invoices</h4><strong>Non-voided total: '+money(total)+'</strong></div><div class="toolbar"><label>From <input id="svc98From" type="date" value="'+esc(from)+'"></label><label>To <input id="svc98To" type="date" value="'+esc(to)+'"></label></div><div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Business date</th><th>Customer</th><th>Method</th><th>Total (LKR)</th><th>Action</th></tr></thead><tbody>'+ (dates.length?dates.map((s,n)=>'<tr><td>'+esc(s.invoiceNo)+(signatureServiceSaleIsVoided(s)?' · VOIDED':'')+'</td><td>'+esc(s.businessDate)+'</td><td>'+esc(s.customerName||'Walk-In')+'</td><td>'+esc(s.paymentMethod)+(isLaundry(c)?'<br><small>'+esc(s.deliveryStatus||'Delivered')+'</small>':'')+'</td><td>'+money(s.total)+'</td><td><button class="btn btn-secondary btn-small" data-svc-view="'+n+'">View / PDF</button> '+(!signatureServiceSaleIsVoided(s)&&can('pos.settlement')?'<button class="btn btn-secondary btn-small" data-svc-sync="'+n+'" '+(disable?'disabled':'')+'>Sync</button> ':'')+(!signatureServiceSaleIsVoided(s)&&!signatureLaundryCredit101(s)&&can('pos.void')&&can('pos.refund')?'<button class="btn btn-danger btn-small" data-svc-void="'+n+'">Void / Refund</button>':'')+(isLaundry(c)&&!signatureServiceSaleIsVoided(s)&&can('pos.edit_quantity')?'<button class="btn btn-secondary btn-small" data-svc-delivery="'+n+'" '+(disable?'disabled':'')+'>Delivery</button>':'')+'</td></tr>').join(''):'<tr><td colspan="6">No service invoices for this date range.</td></tr>')+'</tbody></table></div>':'')+
+ itemsReport+deliveryHTML+ledgerHTML(c,disable)+'<p style="color:#64748b;font-size:12px">Receipts use the browser print/PDF dialog. Revenue and payments follow the existing Daily Revenue and Daily Payments posting workflow.</p>';
  host.querySelectorAll('[data-svc-add]').forEach(btn=>btn.onclick=()=>add(available[Number(btn.dataset.svcAdd)],c));
- host.querySelectorAll('[data-svc-plus]').forEach(btn=>btn.onclick=()=>{if(!disable&&can('pos.add_items')){const i=cart[Number(btn.dataset.svcPlus)];if(i&&i.qty<1000)i.qty++;render();}});
- host.querySelectorAll('[data-svc-minus]').forEach(btn=>btn.onclick=()=>{if(!disable&&(can('pos.edit_quantity'))){const n=Number(btn.dataset.svcMinus),i=cart[n];if(i&&--i.qty<=0)cart.splice(n,1);render();}});
+ host.querySelectorAll('[data-svc-remove]').forEach(btn=>btn.onclick=()=>{
+  if(disable||!can('pos.edit_quantity')||context()?.key!==c.key)return;
+  const n=Number(btn.dataset.svcRemove),i=cart[n];if(isLaundry(c)&&i){quantityDrafts.delete(i.id);cart.splice(n,1);render();}
+ });
+ host.querySelectorAll('[data-svc-plus]').forEach(btn=>btn.onclick=()=>{if(!disable&&can('pos.add_items')){const i=cart[Number(btn.dataset.svcPlus)];if(i&&quantityDrafts.has(i.id)){focusQty(Number(btn.dataset.svcPlus));return;}if(i&&i.qty<1000)i.qty++;render();}});
+ host.querySelectorAll('[data-svc-minus]').forEach(btn=>btn.onclick=()=>{if(!disable&&can('pos.edit_quantity')){const n=Number(btn.dataset.svcMinus),i=cart[n];if(i&&quantityDrafts.has(i.id)){focusQty(n);return;}if(i&&--i.qty<=0){quantityDrafts.delete(i.id);cart.splice(n,1);}render();}});
+ if(isLaundry(c))cart.forEach((i,n)=>{
+  const node=$('svc105Qty'+n);if(!node)return;
+  node.oninput=e=>{
+   if(disable||busy||blocked||context()?.key!==c.key||cart[n]!==i||!can('pos.edit_quantity'))return;
+   const raw=String(e.target.value),next=parseLaundryQuantity(raw,i.billingUnit);
+   if(next!==null&&next>i.qty&&!can('pos.add_items')){node.value=signatureLaundryQtyText(i.qty,i.billingUnit);alert('Increasing quantity requires Add Items permission.');return;}
+   if(next===null)quantityDrafts.set(i.id,raw);else{quantityDrafts.delete(i.id);i.qty=next;}
+   node.setAttribute?.('aria-invalid',String(next===null));
+   bill=null;error='';try{bill=getBill(c);}catch(err){error=err.message;}
+   if($('svc105Totals'))$('svc105Totals').innerHTML=totalsHTML(bill);
+   if($('svc105QuantityError')){const msg=$('svc105QuantityError');msg.textContent=error;msg.hidden=!error;}
+   if($('svc98Pay'))$('svc98Pay').disabled=!bill||!!error||disable||!allowed();
+   cardDue();
+  };
+  node.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault?.();node.blur?.();}};
+ });
+ if($('lcCustomer'))$('lcCustomer').onchange=e=>{
+  if(disable)return;
+  const next=String(e.target.value||'');if(cart.length&&!confirm('Changing the customer clears this unpaid cart so customer rates can be reapplied. Continue?')){e.target.value=customerId;return;}
+  cart=[];quantityDrafts.clear();customerId=next;customer=customerAccount(c)?.name||'';if(next)ledgerId=next;tender='Cash';cashInput='';render();
+ };
+ if($('lcDelivery'))$('lcDelivery').onchange=e=>{if(!disable)deliveryStatus=e.target.value;};
+ if($('lcLedger'))$('lcLedger').onchange=e=>{ledgerId=e.target.value;periodCache=null;const a=customerAccount(c,ledgerId);if(a?.terms==='Weekly'||a?.terms==='Monthly'){const r=rangeFor(String(cashierBusinessDate()).slice(0,10),a.terms==='Weekly');ledgerFrom=r.from;ledgerTo=r.to;}render();};
+ if($('lcFrom'))$('lcFrom').onchange=e=>{ledgerFrom=e.target.value;render();};
+ if($('lcTo'))$('lcTo').onchange=e=>{ledgerTo=e.target.value;render();};
+ if($('lcAdd'))$('lcAdd').onclick=()=>saveCustomer(c);
+ if($('lcEdit'))$('lcEdit').onclick=()=>saveCustomer(c,true);
+ if($('lcRates'))$('lcRates').onclick=()=>saveCustomer(c,true,true);
+ if($('lcReceive'))$('lcReceive').onclick=()=>receiveCollection(c);
+ if($('lcRetry'))$('lcRetry').onclick=()=>receiveCollection(c,true);
+ if($('lcStatement'))$('lcStatement').onclick=()=>printStatement(c);
+ if($('lcWeek'))$('lcWeek').onclick=()=>{const r=rangeFor(String(cashierBusinessDate()).slice(0,10),true);ledgerFrom=r.from;ledgerTo=r.to;render();};
+ if($('lcMonth'))$('lcMonth').onclick=()=>{const r=rangeFor(String(cashierBusinessDate()).slice(0,10),false);ledgerFrom=r.from;ledgerTo=r.to;render();};
+ if($('lcLastWeek'))$('lcLastWeek').onclick=()=>{const r=rangeFor(String(cashierBusinessDate()).slice(0,10),true,true);ledgerFrom=r.from;ledgerTo=r.to;render();};
+ if($('lcLastMonth'))$('lcLastMonth').onclick=()=>{const r=rangeFor(String(cashierBusinessDate()).slice(0,10),false,true);ledgerFrom=r.from;ledgerTo=r.to;render();};
+ if($('lcLoadPeriod'))$('lcLoadPeriod').onclick=()=>loadPeriod(c,false);
+ if($('lcIssuePeriod'))$('lcIssuePeriod').onclick=()=>loadPeriod(c,true);
+ host.querySelectorAll('[data-lc-period-print]').forEach(b=>b.onclick=()=>periodPrint(c,Number(b.dataset.lcPeriodPrint)));
+ host.querySelectorAll('[data-lc-period-pay]').forEach(b=>b.onclick=()=>{const d=periodCache?.key===periodScope(c,ledgerId)?periodCache.data.documents[Number(b.dataset.lcPeriodPay)]:null;if(d&&!disable)receiveCollection(c,false,d.id);});
+ host.querySelectorAll('[data-svc-pending-delivery]').forEach(btn=>btn.onclick=()=>{if(!disable)changeDelivery(c,pendingDeliveries[Number(btn.dataset.svcPendingDelivery)]);});
+ host.querySelectorAll('[data-svc-delivery]').forEach(btn=>btn.onclick=()=>changeDelivery(c,dates[Number(btn.dataset.svcDelivery)]));
  if($('svc98Customer'))$('svc98Customer').oninput=e=>customer=e.target.value;
  if($('svc98Tender'))$('svc98Tender').onchange=e=>{tender=e.target.value;cashInput='';render();};
- const cardDue=()=>{try{if($('svc98CardDue')&&bill)$('svc98CardDue').textContent='Card: '+money(allocation('Split',bill.totalMinor,cashInput).card/100);}catch(e){if($('svc98CardDue'))$('svc98CardDue').textContent='Enter cash portion';}};
+ const cardDue=()=>{const node=$('svc98CardDue');if(!node)return;if(!bill){node.textContent='Complete valid quantities first';return;}try{node.textContent='Card: '+money(allocation('Split',bill.totalMinor,cashInput).card/100);}catch(e){node.textContent='Enter cash portion';}};
  if($('svc98Cash')){$('svc98Cash').oninput=e=>{cashInput=e.target.value;cardDue();};cardDue();}
  if($('svc98Clear'))$('svc98Clear').onclick=()=>{if(selectionChange())render();};
  if($('svc98Pay'))$('svc98Pay').onclick=checkout;
@@ -34427,6 +35044,7 @@ function render(){
  host.querySelectorAll('[data-svc-view]').forEach(btn=>btn.onclick=()=>viewPOSInvoice(dates[Number(btn.dataset.svcView)].id));
  host.querySelectorAll('[data-svc-sync]').forEach(btn=>btn.onclick=()=>{const s=dates[Number(btn.dataset.svcSync)];if(busy||!normalReceipt(s)||!can('pos.settlement')||!confirm('Retry cloud sync for existing invoice '+s.invoiceNo+'? No new payment will be created.'))return;uncertain.set(c.key,s.id);retry(c);});
  host.querySelectorAll('[data-svc-void]').forEach(btn=>btn.onclick=async()=>{await fnbVoidInvoice(dates[Number(btn.dataset.svcVoid)].id);render();});
+ if(keepFocus){const node=$(focusId);if(node&&!node.disabled){node.focus?.();if(Number.isInteger(focusStart)&&Number.isInteger(focusEnd))node.setSelectionRange?.(focusStart,focusEnd);}}
 }
 function safeRender(){
  try{render();return true;}catch(e){
@@ -34438,17 +35056,39 @@ function normalReceiptRows(c){
  return (sales||[]).filter(s=>normalReceipt(s)&&String(s.outletId)===String(c.o.id)&&(!from||s.businessDate>=from)&&(!to||s.businessDate<=to)).slice().sort((a,b)=>String(b.dateTime||'').localeCompare(String(a.dateTime||''))||String(b.invoiceNo).localeCompare(String(a.invoiceNo)));
 }
 function add(i,c){
- if(!i||busy||blocked||uncertain.has(c.key)||!can('pos.add_items')||context()?.key!==c.key)return;
- const item=cart.find(x=>x.id===i.id);
- if(item){if(item.qty<1000)item.qty++;}
- else if(cart.length<100)cart.push({id:String(i.id),name:String(i.name),price:Number(i.priceLocal??i.price),qty:1});
+ if(!i||busy||blocked||uncertain.has(c.key)||pendingCollection(c)||pendingCredit(c)||!can('pos.add_items')||context()?.key!==c.key)return;
+ const item=cart.find(x=>x.id===String(i.id));
+ const unit=signatureLaundryBillingUnit(i,c.o.outletType);
+ if(item&&String(item.billingUnit||'')!==unit){alert('Billing unit changed. Clear and reselect the item.');return;}
+ if(!item&&cart.length>=100)return;
+ let qty=1;
+ // For cashiers authorised to edit quantities, KG starts as an empty field.
+ // Re-selecting a KG item focuses its total weight rather than adding an unknown weight.
+ const inlineKG=unit==='KG'&&can('pos.edit_quantity');
+ if(item&&quantityDrafts.has(item.id)){focusQty(cart.indexOf(item));return;}
+ if(inlineKG&&item){focusQty(cart.indexOf(item));return;}
+ if(unit==='KG'&&!inlineKG){
+  qty=readWeight((item?'Enter additional weight in KG for ':'Enter weight in KG for ')+i.name,1);
+  if(qty===null)return;
+ }
+ if(item){
+  const next=unit==='KG'?(Math.round(item.qty*1000)+Math.round(qty*1000))/1000:item.qty+qty;
+  if(next>1000){alert('Maximum quantity per item is 1000.');return;}
+  item.qty=next;
+ }else{
+  if(inlineKG){qty=0;quantityDrafts.set(String(i.id),'');}
+  cart.push({id:String(i.id),name:String(i.name),price:selectedPrice(c,i),qty,...(unit?{billingUnit:unit}:{})});
+ }
  render();
+ if(isLaundry(c)&&can('pos.edit_quantity'))focusQty(cart.findIndex(x=>x.id===String(i.id)));
 }
 function records(c,bill,parts,method,date,shift){
  const uid=crypto.randomUUID(),saleId='sale_svc98_'+uid;
  const invoiceNo='SINV-'+date.slice(0,4)+'-'+Date.now()+'-'+uid.slice(0,8).toUpperCase();
  const {lines,totalMinor,...taxBreakdown}=bill;
  const sale={id:saleId,invoiceNo,propertyId:c.p,businessDate:date,date:localDateString(),dateTime:localDateTime(),cashier:currentUser.username,customerName:customer.trim()||'Walk-In',customerType:'Walk-In',reservationId:null,items:lines,subtotal:bill.subtotal,discount:0,taxBreakdown,total:bill.total,paymentMethod:method,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,menuPostingRate:Number(posRate()),billingModel:'table-lkr-v1',billingVersion:'FIX98',outletId:c.o.id,outletName:c.o.name,outletType:c.o.outletType,serviceOutlet98:true,status:'Paid',cogs:0};
+ if(isLaundry(c)){const a=customerAccount(c);sale.deliveryStatus=deliveryStatus;sale.deliveryUpdatedAt=new Date().toISOString();if(a){sale.laundryCustomerId=a.id;sale.customerName=a.name;sale.laundryTerms=a.terms;sale.laundryContact=a.contact;}}
+ if(method==='Credit'){if(!isLaundry(c)||!customerAccount(c)||customerAccount(c).terms==='Cash')throw Error('A credit-enabled customer is required.');sale.laundryCredit101=true;sale.status='Credit';}
  if(method==='Split')sale.splitPayment={cashMinor:parts.cash,cardMinor:parts.card,totalMinor:bill.totalMinor,currency:'LKR',manualCardMachine:true};
  const pays=[['Cash',parts.cash],['Card',parts.card]].filter(x=>x[1]>0).map(([m,n])=>({id:'p_'+uid+'_'+m.toLowerCase(),propertyId:c.p,saleId,invoiceNo,reference:invoiceNo,businessDate:date,date:localDateTime(),reservationId:null,guestName:sale.customerName,type:'Additional Service',method:m,amount:n/100,settlementAmountLKR:n/100,currency:'LKR',baseCurrency:'LKR',postingRateAtBooking:1,status:'Received',receivedBy:currentUser.username,cashier:currentUser.username,shiftId:shift.id,serviceOutlet98:true,...(method==='Split'?{splitTender:true,splitTenderPart:m}:{})}));
  return {sale,pays};
@@ -34457,6 +35097,10 @@ function assertSyncable(c,id){
  if(property()!==c.p||context()?.key!==c.key)throw Error('Return to the original property/outlet before syncing.');
  const receipt=(sales||[]).find(s=>String(s.id)===String(id)&&String(s.propertyId)===c.p&&String(s.outletId)===String(c.o.id)&&signatureIsServiceSale(s));
  if(!receipt||signatureServiceSaleIsVoided(receipt))throw Error('The original active service invoice could not be verified.');
+ if(signatureLaundryCredit101(receipt)){
+  if(!signatureTableLKRAccountingSnapshot(receipt)||Number(receipt.total)<=0||(payments||[]).some(p=>String(p.saleId||'')===String(receipt.id)&&String(p.propertyId)===c.p))throw Error('Credit invoice snapshot or payment allocation invalid.');
+  return;
+ }
  const cash=receipt.paymentMethod==='Split'?Number(receipt.splitPayment?.cashMinor):receipt.paymentMethod==='Cash'?Math.round(Number(receipt.total)*100):0;
  const card=receipt.paymentMethod==='Split'?Number(receipt.splitPayment?.cardMinor):receipt.paymentMethod==='Card'?Math.round(Number(receipt.total)*100):0;
  const total=Math.round(Number(receipt.total)*100);
@@ -34469,18 +35113,20 @@ function assertSyncable(c,id){
  }
 }
 async function retry(c){
- if(busy||!uncertain.has(c.key)||context()?.key!==c.key)return;
+ if(busy||(!uncertain.has(c.key)&&!pendingCredit(c))||context()?.key!==c.key)return;
  busy=true;safeRender();
  try{
-  const id=uncertain.get(c.key);
+  const creditPending=pendingCredit(c);
+  const id=creditPending?restorePendingCredit(c):uncertain.get(c.key);
+  uncertain.set(c.key,id);
   assertSyncable(c,id);
-  if(await window.signatureFnbTransactionCloud?.publishForSale(id)){uncertain.delete(c.key);alert('Saved invoice synchronized.');}
+  if(await window.signatureFnbTransactionCloud?.publishForSale(id)){if(creditPending&&typeof localStorage!=='undefined')localStorage.removeItem(creditKey(c));uncertain.delete(c.key);alert('Saved invoice synchronized.');}
   else alert('Cloud confirmation is still pending. Do not retake payment.');
  }catch(e){alert('Cloud confirmation is still pending. '+e.message);}
  finally{busy=false;safeRender();}
 }
 async function checkout(){
- const c=context();if(!c||busy||blocked||uncertain.has(c.key)||!allowed())return;
+ const c=context();if(!c||busy||blocked||uncertain.has(c.key)||pendingCollection(c)||pendingCredit(c)||!allowed())return;
  const method=tender;
  if((method==='Cash'||method==='Split')&&!can('pos.cash')||(method==='Card'||method==='Split')&&!can('pos.card')){alert('Payment method not assigned.');return;}
  let review,parts,shift,date;
@@ -34488,8 +35134,15 @@ async function checkout(){
   date=String(cashierBusinessDate()).slice(0,10);shift=currentCashierShift();
   if(!shift||cashierClosingForBusinessDate())throw Error('Open a cashier shift for the current business date first.');
   if(!window.signatureFix80Storage||typeof window.signatureFnbTransactionCloud?.publishForSale!=='function')throw Error('Required invoice sync is unavailable. Refresh before collecting payment.');
-  review=getBill(c);parts=allocation(method,review.totalMinor,cashInput);
-  if(!confirm(c.o.name+' — '+money(review.total)+'\nCash: '+money(parts.cash/100)+'\nCard: '+money(parts.card/100)+'\nConfirm payment already received and save invoice?'))return;
+  review=getBill(c);
+  if(method==='Credit'){
+   const a=customerAccount(c);if(!isLaundry(c)||!a||a.terms==='Cash')throw Error('Choose a credit-enabled customer.');
+   parts={cash:0,card:0};
+   if(!confirm('Save Laundry credit job to '+a.name+' for '+money(review.total)+'? No payment will be recorded. Issue a weekly/monthly consolidated bill later.'))return;
+  }else{
+   parts=allocation(method,review.totalMinor,cashInput);
+   if(!confirm(c.o.name+' — '+money(review.total)+'\nCash: '+money(parts.cash/100)+'\nCard: '+money(parts.card/100)+'\nConfirm payment already received and save invoice?'))return;
+  }
  }catch(e){alert(e.message);return;}
  if(context()?.key!==c.key||property()!==c.p)return;
  busy=true;
@@ -34500,11 +35153,11 @@ async function checkout(){
   sales.push(created.sale);payments.push(...created.pays);
   const merged=(key,rows)=>JSON.stringify(readArray(key).filter(x=>String(x?.propertyId??'')!==c.p).concat(rows.filter(x=>String(x.propertyId||'')===c.p)));
   // Same rollback-safe browser transaction mechanism as FIX95 table settlement.
-  window.signatureFix80Storage.commit([[STORAGE.sales,merged(STORAGE.sales,sales)],[STORAGE.payments,merged(STORAGE.payments,payments)]]);
+  window.signatureFix80Storage.commit([[STORAGE.sales,merged(STORAGE.sales,sales)],[STORAGE.payments,merged(STORAGE.payments,payments)],...(method==='Credit'?[[creditKey(c),JSON.stringify(created.sale)]]:[])]);
   saved=true;reset();uncertain.set(c.key,created.sale.id);safeRender();
   try{logAudit('POS_SERVICE_OUTLET_SALE',created.sale.id,created.sale.invoiceNo+' — '+c.o.name,c.p);}catch(e){}
   let ok=false;try{assertSyncable(c,created.sale.id);ok=await window.signatureFnbTransactionCloud.publishForSale(created.sale.id);}catch(e){console.warn('Service invoice cloud confirmation pending:',e);}
-  if(ok)uncertain.delete(c.key);
+  if(ok){if(method==='Credit'&&typeof localStorage!=='undefined')localStorage.removeItem(creditKey(c));uncertain.delete(c.key);}
   if(property()===c.p)alert('Invoice '+created.sale.invoiceNo+' saved. '+(ok?'Cloud confirmed.':'Cloud sync pending — do not take payment again. Use Retry same invoice sync.'));
  }catch(e){
   if(!saved){sales.splice(0,sales.length,...before.sales);payments.splice(0,payments.length,...before.payments);if(e.fix80Restored===false)blocked=true;alert('Invoice not confirmed. Check payment and storage before retrying. '+e.message);}
@@ -34525,13 +35178,14 @@ const voidFlights=new Set();
 window.fnbVoidInvoice=async function(id){
  const s=(sales||[]).find(x=>String(x.id)===String(id));
  if(!signatureIsServiceSale(s))return prevVoid.apply(this,arguments);
+ if(signatureLaundryCredit101(s)){alert('Credit invoice reversals require accounting review in this pilot. No refund has been created.');return;}
  if(!normalReceipt(s)||busy||blocked||uncertain.has(property()+':'+s.outletId)||voidFlights.has(id))return;
  if(s.businessDate!==String(cashierBusinessDate()).slice(0,10)||cashierClosingForBusinessDate()||!currentCashierShift()){
   alert('Service reversal requires its original open business date and a current cashier shift. Closed-date corrections require accounting review.');return;
  }
  voidFlights.add(id);try{return await prevVoid.apply(this,arguments);}finally{voidFlights.delete(id);}
 };
-window.signatureServiceOutlet98={calculate,allocation,render,records};
+window.signatureServiceOutlet98={calculate,allocation,render,records,ledger,allocateCredit,statement,paymentFingerprint,rangeFor,periodRegister,billingJobs,makePeriodInvoice,periodInvoiceHTML,loadPeriod,invoiceLedger,receiveCollection};
 })();
 
 </script>
